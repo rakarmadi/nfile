@@ -74,7 +74,7 @@ object ShizukuShell : Shell {
 
     private suspend fun service(): IShellService {
         service?.takeIf { it.asBinder().isBinderAlive }?.let { return it }
-        if (!granted) throw IOException("Shizuku belum aktif atau belum diizinkan")
+        if (!granted) throw IOException("Shizuku not running or not allowed")
         return bindLock.withLock {
             service?.takeIf { it.asBinder().isBinderAlive } ?: suspendCancellableCoroutine { cont ->
                 val conn = object : ServiceConnection {
@@ -91,7 +91,7 @@ object ShizukuShell : Shell {
                 try {
                     Shizuku.bindUserService(args, conn)
                 } catch (e: Exception) {
-                    cont.resumeWithException(IOException("Gagal menghubungi Shizuku: ${e.message}"))
+                    cont.resumeWithException(IOException("Failed to contact Shizuku: ${e.message}"))
                 }
             }
         }
@@ -130,19 +130,19 @@ object Priv {
 
     fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
-    private fun need(): Shell = shell ?: throw IOException("Folder ini butuh Shizuku atau root. Aktifkan di Alat.")
+    private fun need(): Shell = shell ?: throw IOException("This folder needs Shizuku or root. Enable it in Tools.")
 
     /** Runs [cmd]; non-zero exit becomes an IOException with the command's own message. */
     suspend fun run(cmd: String): String {
         val (code, out) = need().exec(cmd)
-        if (code != 0) throw IOException(out.lineSequence().firstOrNull { it.isNotBlank() }?.substringAfterLast(": ")?.trim() ?: "Gagal (kode $code)")
+        if (code != 0) throw IOException(out.lineSequence().firstOrNull { it.isNotBlank() }?.substringAfterLast(": ")?.trim() ?: "Failed (code $code)")
         return out
     }
 
     /** One `stat` for the whole folder: "rawmode/size/mtime/name" per line. Unmatched globs fail silently. */
     suspend fun list(dir: String): List<Entry> {
         val (code, out) = need().exec("cd -- ${q(dir)} || exit 3; stat -L -c '%f/%s/%Y/%n' -- * .[!.]* ..?* 2>/dev/null; exit 0")
-        if (code == 3) throw IOException(out.trim().substringAfterLast(": ").ifEmpty { "Folder tidak bisa dibuka" })
+        if (code == 3) throw IOException(out.trim().substringAfterLast(": ").ifEmpty { "Folder cannot be opened" })
         return parseStat(dir, out)
     }
 

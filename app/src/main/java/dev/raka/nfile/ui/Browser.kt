@@ -146,7 +146,7 @@ fun PhoneFiles(s: AppState) {
                 ExtendedFloatingActionButton(
                     onClick = { s.dialog = Dialog.Create(dir) },
                     icon = { Icon(Icons.Filled.Add, null) },
-                    text = { Text("Baru") },
+                    text = { Text("New") },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 )
             }
@@ -166,26 +166,26 @@ private fun FilesTopBar(s: AppState, tab: TabState) {
     TopAppBar(
         title = { Text(s.titleOf(tab), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
-            IconButton(onClick = { s.onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
+            IconButton(onClick = { s.onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         },
         actions = {
-            IconButton(onClick = { s.openSearch() }) { Icon(Icons.Filled.Search, "Cari") }
-            IconButton(onClick = { s.newTab() }) { Icon(Icons.Filled.Tab, "Tab baru") }
+            IconButton(onClick = { s.openSearch() }) { Icon(Icons.Filled.Search, "Search") }
+            IconButton(onClick = { s.newTab() }) { Icon(Icons.Filled.Tab, "New tab") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu") }
                 DropdownMenu(menu, { menu = false }) {
                     val dir = tab.dir
                     if (dir != null) {
-                        MenuItem("Ketik path", Icons.Filled.Edit) { menu = false; s.dialog = Dialog.EditPath }
+                        MenuItem("Type path", Icons.Filled.Edit) { menu = false; s.dialog = Dialog.EditPath }
                         val marked = dir in s.bookmarks
-                        MenuItem(if (marked) "Hapus bookmark" else "Bookmark folder ini", if (marked) Icons.Filled.Star else Icons.Filled.StarBorder) {
+                        MenuItem(if (marked) "Remove bookmark" else "Bookmark this folder", if (marked) Icons.Filled.Star else Icons.Filled.StarBorder) {
                             menu = false; s.toggleBookmark(dir)
                         }
                     }
-                    MenuItem(if (s.showHidden) "Sembunyikan file tersembunyi" else "Tampilkan file tersembunyi", if (s.showHidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility) {
+                    MenuItem(if (s.showHidden) "Hide hidden files" else "Show hidden files", if (s.showHidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility) {
                         menu = false; s.toggleHidden()
                     }
-                    MenuItem("Muat ulang", Icons.Filled.Refresh) { menu = false; s.load(tab) }
+                    MenuItem("Reload", Icons.Filled.Refresh) { menu = false; s.load(tab) }
                 }
             }
         },
@@ -198,12 +198,12 @@ private fun SelectionTopBar(s: AppState, tab: TabState) {
     TopAppBar(
         title = {
             Column {
-                Text("${sel.size} dipilih")
+                Text("${sel.size} selected")
                 Text(Fmt.size(sel.sumOf { it.size }), style = MaterialTheme.typography.bodySmall)
             }
         },
-        navigationIcon = { IconButton(onClick = { tab.selected = emptySet() }) { Icon(Icons.Filled.Close, "Batal pilih") } },
-        actions = { IconButton(onClick = { s.selectAll(tab) }) { Icon(Icons.Filled.SelectAll, "Pilih semua") } },
+        navigationIcon = { IconButton(onClick = { tab.selected = emptySet() }) { Icon(Icons.Filled.Close, "Deselect") } },
+        actions = { IconButton(onClick = { s.selectAll(tab) }) { Icon(Icons.Filled.SelectAll, "Select all") } },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -217,7 +217,7 @@ private fun SortBar(s: AppState, tab: TabState) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SortButton(s)
         Text(
-            "${Fmt.count(tab.entries.size)} item" + if (files > 0) " · ${Fmt.size(tab.entries.sumOf { if (it.isDir) 0 else it.size })}" else "",
+            "${Fmt.count(tab.entries.size)} items" + if (files > 0) " · ${Fmt.size(tab.entries.sumOf { if (it.isDir) 0 else it.size })}" else "",
             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -253,8 +253,8 @@ private fun SelectionActions(s: AppState, tab: TabState) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceAround) {
             if (zip != null) {
-                ActionButton(Icons.Filled.ContentCopy, "Ekstrak ke…") { s.setClip(tab, move = false) }
-                ActionButton(Icons.Filled.Unarchive, "Ekstrak di sini") {
+                ActionButton(Icons.Filled.ContentCopy, "Extract to…") { s.setClip(tab, move = false) }
+                ActionButton(Icons.Filled.Unarchive, "Extract here") {
                     File(zip.archive).parent?.let { dir ->
                         Ops.enqueue(s.ctx, Op.Extract(zip.archive, sel.mapNotNull { Archive.split(it.path)?.inner }, dir))
                         tab.selected = emptySet()
@@ -262,27 +262,27 @@ private fun SelectionActions(s: AppState, tab: TabState) {
                 }
                 return@Row
             }
-            ActionButton(Icons.Filled.ContentCopy, "Salin") { s.setClip(tab, move = false) }
-            ActionButton(Icons.Filled.ContentCut, "Pindah") { s.setClip(tab, move = true) }
+            ActionButton(Icons.Filled.ContentCopy, "Copy") { s.setClip(tab, move = false) }
+            ActionButton(Icons.Filled.ContentCut, "Move") { s.setClip(tab, move = true) }
             val local = tab.location !is Location.Remote
-            ActionButton(Icons.Filled.Share, "Bagikan", enabled = local && sel.any { !it.isDir }) { Intents.share(s.activity, sel) }
-            ActionButton(Icons.Filled.FolderZip, "Kompres", enabled = local && sel.isNotEmpty()) { s.dialog = Dialog.Compress(sel.map { it.path }, sel[0].parent) }
-            ActionButton(Icons.Filled.Delete, "Hapus", tint = MaterialTheme.colorScheme.error) { s.trash(sel.map { it.path }) }
+            ActionButton(Icons.Filled.Share, "Share", enabled = local && sel.any { !it.isDir }) { Intents.share(s.activity, sel) }
+            ActionButton(Icons.Filled.FolderZip, "Compress", enabled = local && sel.isNotEmpty()) { s.dialog = Dialog.Compress(sel.map { it.path }, sel[0].parent) }
+            ActionButton(Icons.Filled.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { s.trash(sel.map { it.path }) }
             Box {
-                ActionButton(Icons.Filled.MoreVert, "Lain") { more = true }
+                ActionButton(Icons.Filled.MoreVert, "More") { more = true }
                 DropdownMenu(more, { more = false }) {
                     val one = sel.singleOrNull()
                     if (one != null) {
-                        MenuItem("Ganti nama", Icons.Filled.Edit) { more = false; s.dialog = Dialog.Rename(one) }
-                        if (local) MenuItem("Properti", Icons.Filled.Info) { more = false; s.dialog = Dialog.Props(one) }
+                        MenuItem("Rename", Icons.Filled.Edit) { more = false; s.dialog = Dialog.Rename(one) }
+                        if (local) MenuItem("Properties", Icons.Filled.Info) { more = false; s.dialog = Dialog.Props(one) }
                         // Bookmarks and "open with" need a local path.
                         if (local && one.isDir) {
-                            MenuItem(if (one.path in s.bookmarks) "Hapus bookmark" else "Bookmark", Icons.Filled.StarBorder) { more = false; s.toggleBookmark(one.path) }
+                            MenuItem(if (one.path in s.bookmarks) "Remove bookmark" else "Bookmark", Icons.Filled.StarBorder) { more = false; s.toggleBookmark(one.path) }
                         } else if (local) {
-                            MenuItem("Buka dengan…", Icons.AutoMirrored.Filled.OpenInNew) { more = false; Intents.view(s.activity, one.path, chooser = true) }
+                            MenuItem("Open with…", Icons.AutoMirrored.Filled.OpenInNew) { more = false; Intents.view(s.activity, one.path, chooser = true) }
                         }
                     }
-                    MenuItem("Hapus permanen", Icons.Filled.DeleteForever) { more = false; s.deleteForever(sel.map { it.path }) }
+                    MenuItem("Delete permanently", Icons.Filled.DeleteForever) { more = false; s.deleteForever(sel.map { it.path }) }
                 }
             }
         }
@@ -297,8 +297,8 @@ private fun ArchiveBar(s: AppState, archive: String) {
             OutlinedButton(onClick = {
                 s.clip = Clip(listOf(""), move = false, archive = archive)
                 s.up(s.tab)
-            }) { Text("Ekstrak ke…") }
-            Button(onClick = { s.extractHere(archive) }) { Text("Ekstrak di sini") }
+            }) { Text("Extract to…") }
+            Button(onClick = { s.extractHere(archive) }) { Text("Extract here") }
         }
     }
 }
@@ -320,11 +320,11 @@ private fun PasteBar(s: AppState, tab: TabState) {
     val c = s.clip ?: return
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${c.paths.size} item siap ${if (c.move) "dipindah" else "disalin"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { s.clip = null }) { Text("Batal") }
+            Text("${c.paths.size} items ready to ${if (c.move) "move" else "copy"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { s.clip = null }) { Text("Cancel") }
             Button(onClick = { s.paste(tab) }, enabled = tab.target != null) {
                 Icon(Icons.Filled.ContentPaste, null, Modifier.size(18.dp))
-                Text(" Tempel")
+                Text(" Paste")
             }
         }
     }
@@ -347,7 +347,7 @@ fun TabsRow(s: AppState, pane: PaneState) {
                     color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 )
                 if (pane.tabs.size > 1) {
-                    IconButton(onClick = { s.closeTab(pane, i) }, Modifier.size(32.dp)) { Icon(Icons.Filled.Close, "Tutup tab", Modifier.size(16.dp)) }
+                    IconButton(onClick = { s.closeTab(pane, i) }, Modifier.size(32.dp)) { Icon(Icons.Filled.Close, "Close tab", Modifier.size(16.dp)) }
                 }
             }
         }
@@ -438,7 +438,7 @@ fun EntryList(s: AppState, tab: TabState, wide: Boolean, modifier: Modifier = Mo
         when {
             tab.loading && tab.entries.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             tab.error != null -> Box(Modifier.align(Alignment.Center)) { EmptyState(Icons.Filled.Warning, tab.error!!) }
-            tab.entries.isEmpty() -> Box(Modifier.align(Alignment.Center)) { EmptyState(Icons.Filled.FolderOff, "Kosong") }
+            tab.entries.isEmpty() -> Box(Modifier.align(Alignment.Center)) { EmptyState(Icons.Filled.FolderOff, "Empty") }
         }
     }
 }
@@ -521,7 +521,7 @@ private fun PhoneRow(s: AppState, tab: TabState, i: Int, e: Entry, selected: Boo
             Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(meta(s, tab, e), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (tab.location !is Location.Archive && tab.location !is Location.Remote) IconButton(onClick = { s.dialog = Dialog.Props(e) }) { Icon(Icons.Filled.MoreVert, "Opsi ${e.name}") }
+        if (tab.location !is Location.Archive && tab.location !is Location.Remote) IconButton(onClick = { s.dialog = Dialog.Props(e) }) { Icon(Icons.Filled.MoreVert, "Options for ${e.name}") }
     }
 }
 
@@ -533,7 +533,7 @@ private fun meta(s: AppState, tab: TabState, e: Entry): String {
     val n by produceState(childCounts.get(e.path), e.path, e.modified) {
         value = withContext(Dispatchers.IO) { File(e.path).list()?.size }?.also { childCounts.put(e.path, it) }
     }
-    return (n?.let { "${Fmt.count(it)} item · " } ?: "") + Fmt.date(e.modified)
+    return (n?.let { "${Fmt.count(it)} items · " } ?: "") + Fmt.date(e.modified)
 }
 
 @Composable
@@ -553,35 +553,35 @@ private fun ContextMenu(s: AppState, tab: TabState, onDismiss: () -> Unit, offse
     val one = targets.singleOrNull()
     fun run(f: () -> Unit) = { onDismiss(); f() }
     DropdownMenu(true, onDismiss, offset = offset) {
-        if (one != null) MenuItem("Buka", Icons.AutoMirrored.Filled.OpenInNew, "Enter", run { s.open(tab, one) })
+        if (one != null) MenuItem("Open", Icons.AutoMirrored.Filled.OpenInNew, "Enter", run { s.open(tab, one) })
         val zip = tab.location as? Location.Archive
         if (zip != null) {
-            MenuItem("Salin (ekstrak)", Icons.Filled.ContentCopy, "Ctrl+C", run { s.setClip(tab, false) })
-            if (s.wide) MenuItem("Ekstrak ke panel lain", Icons.Filled.ViewColumn, "F5", run { s.toOtherPane(false) })
+            MenuItem("Copy (extract)", Icons.Filled.ContentCopy, "Ctrl+C", run { s.setClip(tab, false) })
+            if (s.wide) MenuItem("Extract to other pane", Icons.Filled.ViewColumn, "F5", run { s.toOtherPane(false) })
             return@DropdownMenu
         }
         val remote = tab.location is Location.Remote
-        if (!remote && one != null && !one.isDir) MenuItem("Buka dengan…", Icons.AutoMirrored.Filled.OpenInNew, null, run { Intents.view(s.activity, one.path, chooser = true) })
+        if (!remote && one != null && !one.isDir) MenuItem("Open with…", Icons.AutoMirrored.Filled.OpenInNew, null, run { Intents.view(s.activity, one.path, chooser = true) })
         HorizontalDivider()
-        MenuItem("Salin", Icons.Filled.ContentCopy, "Ctrl+C", run { s.setClip(tab, false) })
-        MenuItem("Potong", Icons.Filled.ContentCut, "Ctrl+X", run { s.setClip(tab, true) })
-        if (s.clip != null && tab.target != null) MenuItem("Tempel", Icons.Filled.ContentPaste, "Ctrl+V", run { s.paste(tab) })
+        MenuItem("Copy", Icons.Filled.ContentCopy, "Ctrl+C", run { s.setClip(tab, false) })
+        MenuItem("Cut", Icons.Filled.ContentCut, "Ctrl+X", run { s.setClip(tab, true) })
+        if (s.clip != null && tab.target != null) MenuItem("Paste", Icons.Filled.ContentPaste, "Ctrl+V", run { s.paste(tab) })
         if (s.wide) {
-            MenuItem("Salin ke panel lain", Icons.Filled.ViewColumn, "F5", run { s.toOtherPane(false) })
-            MenuItem("Pindah ke panel lain", Icons.AutoMirrored.Filled.DriveFileMove, "F6", run { s.toOtherPane(true) })
+            MenuItem("Copy to other pane", Icons.Filled.ViewColumn, "F5", run { s.toOtherPane(false) })
+            MenuItem("Move to other pane", Icons.AutoMirrored.Filled.DriveFileMove, "F6", run { s.toOtherPane(true) })
         }
-        if (one != null) MenuItem("Ganti nama", Icons.Filled.Edit, "F2", run { s.dialog = Dialog.Rename(one) })
+        if (one != null) MenuItem("Rename", Icons.Filled.Edit, "F2", run { s.dialog = Dialog.Rename(one) })
         if (!remote && one != null && one.isDir) {
-            MenuItem(if (one.path in s.bookmarks) "Hapus bookmark" else "Bookmark", Icons.Filled.StarBorder, null, run { s.toggleBookmark(one.path) })
+            MenuItem(if (one.path in s.bookmarks) "Remove bookmark" else "Bookmark", Icons.Filled.StarBorder, null, run { s.toggleBookmark(one.path) })
         }
         val local = !remote
-        if (local && targets.any { !it.isDir }) MenuItem("Bagikan", Icons.Filled.Share, null, run { Intents.share(s.activity, targets) })
-        if (local && targets.isNotEmpty()) MenuItem("Kompres…", Icons.Filled.FolderZip, null, run { s.dialog = Dialog.Compress(targets.map { it.path }, targets[0].parent) })
-        if (local && one != null && one.ext in Archive.OPEN) MenuItem("Ekstrak di sini", Icons.Filled.Unarchive, null, run { s.extractHere(one.path) })
+        if (local && targets.any { !it.isDir }) MenuItem("Share", Icons.Filled.Share, null, run { Intents.share(s.activity, targets) })
+        if (local && targets.isNotEmpty()) MenuItem("Compress…", Icons.Filled.FolderZip, null, run { s.dialog = Dialog.Compress(targets.map { it.path }, targets[0].parent) })
+        if (local && one != null && one.ext in Archive.OPEN) MenuItem("Extract here", Icons.Filled.Unarchive, null, run { s.extractHere(one.path) })
         HorizontalDivider()
-        if (local && one != null) MenuItem("Properti", Icons.Filled.Info, "Alt+Enter", run { s.dialog = Dialog.Props(one) })
-        MenuItem("Hapus", Icons.Filled.Delete, "Del", run { s.trash(targets.map { it.path }) })
-        MenuItem("Hapus permanen", Icons.Filled.DeleteForever, "Shift+Del", run { s.deleteForever(targets.map { it.path }) })
+        if (local && one != null) MenuItem("Properties", Icons.Filled.Info, "Alt+Enter", run { s.dialog = Dialog.Props(one) })
+        MenuItem("Delete", Icons.Filled.Delete, "Del", run { s.trash(targets.map { it.path }) })
+        MenuItem("Delete permanently", Icons.Filled.DeleteForever, "Shift+Del", run { s.deleteForever(targets.map { it.path }) })
     }
 }
 
@@ -624,11 +624,11 @@ fun PaneView(s: AppState, index: Int, modifier: Modifier = Modifier) {
         Box(Modifier.fillMaxWidth().height(3.dp).background(if (active) cs.primary else Color.Transparent))
         TabsRow(s, pane)
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { s.back(tab) }, enabled = tab.backStack.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
-            IconButton(onClick = { s.up(tab) }, enabled = s.canGoUp(tab)) { Icon(Icons.Filled.ArrowUpward, "Naik folder") }
+            IconButton(onClick = { s.back(tab) }, enabled = tab.backStack.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = { s.up(tab) }, enabled = s.canGoUp(tab)) { Icon(Icons.Filled.ArrowUpward, "Parent folder") }
             Breadcrumbs(s, tab, Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainer).clickable { s.activePane = index; s.dialog = Dialog.EditPath })
-            tab.target?.let { dir -> IconButton(onClick = { s.dialog = Dialog.Create(dir) }) { Icon(Icons.Filled.CreateNewFolder, "Baru (F7)") } }
-            IconButton(onClick = { s.load(tab) }) { Icon(Icons.Filled.Refresh, "Muat ulang (Ctrl+R)") }
+            tab.target?.let { dir -> IconButton(onClick = { s.dialog = Dialog.Create(dir) }) { Icon(Icons.Filled.CreateNewFolder, "New (F7)") } }
+            IconButton(onClick = { s.load(tab) }) { Icon(Icons.Filled.Refresh, "Reload (Ctrl+R)") }
         }
         HeaderRow(s)
         HorizontalDivider()
@@ -638,10 +638,10 @@ fun PaneView(s: AppState, index: Int, modifier: Modifier = Modifier) {
         val vol = tab.dir?.let { Volumes.of(s.volumes, it) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text(
-                if (sel.isEmpty()) "${Fmt.count(tab.entries.size)} item" else "${sel.size} dari ${Fmt.count(tab.entries.size)} dipilih · ${Fmt.size(sel.sumOf { it.size })}",
+                if (sel.isEmpty()) "${Fmt.count(tab.entries.size)} items" else "${sel.size} of ${Fmt.count(tab.entries.size)} selected · ${Fmt.size(sel.sumOf { it.size })}",
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
             )
-            if (vol != null) Text("${Fmt.size(vol.free)} kosong", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            if (vol != null) Text("${Fmt.size(vol.free)} free", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
 }
@@ -659,8 +659,8 @@ private fun HeaderRow(s: AppState) {
         )
     }
     Row(Modifier.padding(horizontal = 6.dp)) {
-        Head(SortBy.Name, "Nama", Modifier.weight(1f).padding(start = 36.dp))
-        Head(SortBy.Size, "Ukuran", Modifier.width(88.dp), TextAlign.End)
-        Head(SortBy.Modified, "Diubah", Modifier.width(128.dp).padding(start = 16.dp))
+        Head(SortBy.Name, "Name", Modifier.weight(1f).padding(start = 36.dp))
+        Head(SortBy.Size, "Size", Modifier.width(88.dp), TextAlign.End)
+        Head(SortBy.Modified, "Modified", Modifier.width(128.dp).padding(start = 16.dp))
     }
 }

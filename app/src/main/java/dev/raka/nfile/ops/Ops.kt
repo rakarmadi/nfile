@@ -147,9 +147,9 @@ object Ops {
                     execute(task, vols)
                 }
             } catch (_: CancellationException) {
-                OpResult("${task.title}: dibatalkan")
+                OpResult("${task.title}: canceled")
             } catch (e: Exception) {
-                OpResult("Gagal: ${e.message}")
+                OpResult("Failed: ${e.message}")
             }
             withContext(NonCancellable) {
                 tasks.update { it - task }
@@ -219,21 +219,21 @@ object Ops {
     }
 
     private fun describe(op: Op): Pair<String, String> = when (op) {
-        is Op.Copy -> "${if (op.move) "Memindah" else "Menyalin"} ${op.srcs.size} item" to
+        is Op.Copy -> "${if (op.move) "Moving" else "Copying"} ${op.srcs.size} items" to
             "${File(op.srcs.first()).parentFile?.name} → ${File(op.destDir).name}"
-        is Op.Import -> "Mengimpor ${op.uris.size} item" to "→ ${File(op.destDir).name}"
-        is Op.Trash -> "Memindah ${op.paths.size} item ke Sampah" to ""
-        is Op.Delete -> "Menghapus permanen ${op.paths.size} item" to ""
-        is Op.Restore -> "Memulihkan ${op.items.size} item" to ""
-        is Op.Purge -> "Menghapus permanen ${op.items.size} item" to "Sampah"
-        is Op.Extract -> "Mengekstrak ${File(op.archive).name}" to "→ ${File(op.destDir).name}"
-        is Op.Compress -> "Mengompres ${op.srcs.size} item" to "→ ${File(op.out).name}"
-        is Op.Transfer -> "${if (op.move) "Memindah" else "Menyalin"} ${op.srcs.size} item" to
-            "${op.from?.name ?: "HP"} → ${op.to?.name ?: "HP"}/${op.destDir.trimEnd('/').substringAfterLast('/')}"
+        is Op.Import -> "Importing ${op.uris.size} items" to "→ ${File(op.destDir).name}"
+        is Op.Trash -> "Moving ${op.paths.size} items to Trash" to ""
+        is Op.Delete -> "Permanently deleting ${op.paths.size} items" to ""
+        is Op.Restore -> "Restoring ${op.items.size} items" to ""
+        is Op.Purge -> "Permanently deleting ${op.items.size} items" to "Trash"
+        is Op.Extract -> "Extracting ${File(op.archive).name}" to "→ ${File(op.destDir).name}"
+        is Op.Compress -> "Compressing ${op.srcs.size} items" to "→ ${File(op.out).name}"
+        is Op.Transfer -> "${if (op.move) "Moving" else "Copying"} ${op.srcs.size} items" to
+            "${op.from?.name ?: "Phone"} → ${op.to?.name ?: "Phone"}/${op.destDir.trimEnd('/').substringAfterLast('/')}"
     }
 
     private fun Task.result(message: String, undo: Op? = null) = OpResult(
-        if (errors.isEmpty()) message else "$message · ${errors.size} gagal: ${errors.first()}",
+        if (errors.isEmpty()) message else "$message · ${errors.size} failed: ${errors.first()}",
         undo,
     )
 
@@ -243,9 +243,9 @@ object Ops {
             val fs = Remotes.open(t.op.conn)
             try {
                 val n = eachItem(t, t.op.paths, { it.substringAfterLast('/') }) { p ->
-                    fs.deleteTree(fs.stat(p) ?: throw IOException("tidak ditemukan"))
+                    fs.deleteTree(fs.stat(p) ?: throw IOException("not found"))
                 }.size
-                t.result("$n item dihapus permanen")
+                t.result("$n items permanently deleted")
             } finally {
                 fs.close()
             }
@@ -274,13 +274,13 @@ object Ops {
                 if (Priv.exists(dst)) dst = Priv.freeName(dst, isDir = false)
                 Priv.run((if (op.move) "mv -- " else "cp -r -- ") + "${Priv.q(src)} ${Priv.q(dst)}")
             }.size
-            t.result("$n item ${if (op.move) "dipindah" else "disalin"} ke ${File(op.destDir).name}")
+            t.result("$n items ${if (op.move) "moved" else "copied"} to ${File(op.destDir).name}")
         }
         is Op.Delete -> {
             val n = eachItem(t, op.paths, { File(it).name }) { Priv.run("rm -rf -- ${Priv.q(it)}") }.size
-            t.result("$n item dihapus permanen")
+            t.result("$n items permanently deleted")
         }
-        else -> throw IOException("Tidak didukung di folder ini")
+        else -> throw IOException("Not supported in this folder")
     }
 
     private suspend fun local(t: Task, vols: List<Volume>): OpResult = when (val op = t.op) {
@@ -288,27 +288,27 @@ object Ops {
         is Op.Import -> import(t, op)
         is Op.Trash -> {
             val items = eachItem(t, op.paths, { File(it).name }) { p ->
-                val vol = Volumes.of(vols, p) ?: throw IOException("lokasi tidak dikenal")
+                val vol = Volumes.of(vols, p) ?: throw IOException("unknown location")
                 TrashBin.put(p, vol.path)
             }
-            t.result("${items.size} item dipindah ke Sampah", Op.Restore(items).takeIf { items.isNotEmpty() })
+            t.result("${items.size} items moved to Trash", Op.Restore(items).takeIf { items.isNotEmpty() })
         }
         is Op.Delete -> {
             val n = eachItem(t, op.paths, { File(it).name }) { p ->
-                if (!File(p).deleteRecursively()) throw IOException("gagal menghapus")
+                if (!File(p).deleteRecursively()) throw IOException("failed to delete")
             }.size
-            t.result("$n item dihapus permanen")
+            t.result("$n items permanently deleted")
         }
         is Op.Restore -> {
             val restored = eachItem(t, op.items, { it.name }) { TrashBin.restore(it) }
-            t.result("${restored.size} item dipulihkan")
+            t.result("${restored.size} items restored")
         }
         is Op.Extract -> extract(t, op)
         is Op.Compress -> compress(t, op)
         is Op.Transfer -> network(t, op)
         is Op.Purge -> {
             val n = eachItem(t, op.items, { it.name }) { TrashBin.purge(it) }.size
-            t.result("$n item dihapus permanen")
+            t.result("$n items permanently deleted")
         }
     }
 
@@ -332,11 +332,11 @@ object Ops {
     private suspend fun copy(t: Task, op: Op.Copy, vols: List<Volume>): OpResult {
         val dest = File(op.destDir)
         val destVol = Volumes.of(vols, dest.path)?.path
-        val verb = if (op.move) "memindah" else "menyalin"
+        val verb = if (op.move) "move" else "copy"
         for (s in op.srcs) {
-            if (dest.path == s || dest.path.startsWith("$s/")) throw IOException("tidak bisa $verb folder ke dalam dirinya sendiri")
+            if (dest.path == s || dest.path.startsWith("$s/")) throw IOException("cannot $verb a folder into itself")
         }
-        t.current = "Menghitung…"
+        t.current = "Calculating…"
         val srcs = op.srcs.map(::File)
         val rename = srcs.map { op.move && Volumes.of(vols, it.path)?.path == destVol }
         t.total = srcs.indices.sumOf { if (rename[it]) 0L else sizeOf(srcs[it]) }
@@ -345,7 +345,7 @@ object Ops {
             t.checkpoint()
             if (transfer(t, srcs[i], File(dest, srcs[i].name), op.move, rename[i])) ok++
         }
-        return t.result("$ok item ${if (op.move) "dipindah" else "disalin"} ke ${dest.name}")
+        return t.result("$ok items ${if (op.move) "moved" else "copied"} to ${dest.name}")
     }
 
     /** Returns true when [src] fully arrived at [target]. Folders merge into existing folders. */
@@ -364,7 +364,7 @@ object Ops {
                         return false
                     }
                     Resolution.Rename -> dst = freeName(dst)
-                    Resolution.Overwrite -> if (!merge && !dst.deleteRecursively()) throw IOException("gagal menimpa")
+                    Resolution.Overwrite -> if (!merge && !dst.deleteRecursively()) throw IOException("failed to overwrite")
                 }
             }
             if (move && sameVolume && !dst.exists()) {
@@ -372,7 +372,7 @@ object Ops {
                 if (src.renameTo(dst)) return true
             }
             if (src.isDirectory) {
-                if (!dst.isDirectory && !dst.mkdirs()) throw IOException("gagal membuat folder")
+                if (!dst.isDirectory && !dst.mkdirs()) throw IOException("failed to create folder")
                 var all = true
                 for (c in src.listFiles().orEmpty()) {
                     if (!transfer(t, c, File(dst, c.name), move, sameVolume)) all = false
@@ -382,7 +382,7 @@ object Ops {
                 return all
             }
             copyFile(t, src, dst, sync = move)
-            if (move && !src.delete()) t.errors += "${src.name}: sumber tidak bisa dihapus"
+            if (move && !src.delete()) t.errors += "${src.name}: source cannot be deleted"
             return true
         } catch (e: IOException) {
             t.errors += "${src.name}: ${e.message}"
@@ -402,7 +402,7 @@ object Ops {
                     while (pos < size) {
                         t.checkpoint()
                         val n = i.transferTo(pos, minOf(CHUNK, size - pos), o)
-                        if (n <= 0) throw IOException("berhenti di ${pos}/${size} byte")
+                        if (n <= 0) throw IOException("stalled at ${pos}/${size} bytes")
                         pos += n
                         t.done += n
                     }
@@ -445,12 +445,12 @@ object Ops {
             throw e
         }
         try {
-            t.current = "Menghitung…"
-            val roots = op.srcs.mapNotNull { p -> src.stat(p).also { if (it == null) t.errors += "${p.substringAfterLast('/')}: tidak ditemukan" } }
+            t.current = "Calculating…"
+            val roots = op.srcs.mapNotNull { p -> src.stat(p).also { if (it == null) t.errors += "${p.substringAfterLast('/')}: not found" } }
             t.total = roots.sumOf { treeSize(src, it, job) }
             var ok = 0
             for (e in roots) if (send(t, job, src, e, dst, rjoin(op.destDir, e.name), op.move)) ok++
-            return t.result("$ok item ${if (op.move) "dipindah" else "disalin"} ke ${op.to?.name ?: "HP"}")
+            return t.result("$ok items ${if (op.move) "moved" else "copied"} to ${op.to?.name ?: "Phone"}")
         } finally {
             src.close()
             dst.close()
@@ -555,7 +555,7 @@ object Ops {
         val idx = Archive.index(op.archive)
         val dest = File(op.destDir)
         val names = op.inners.flatMap { idx.filesUnder(it) }.distinct()
-        if (names.isEmpty()) return t.result("Tidak ada file untuk diekstrak")
+        if (names.isEmpty()) return t.result("No files to extract")
         t.total = names.sumOf { idx.files.getValue(it).size.coerceAtLeast(0) }
         t.pausable = false
         val tmp = File(dest, ".nfile-x-${t.id}-${System.currentTimeMillis()}")
@@ -575,7 +575,7 @@ object Ops {
             val tops = op.inners.flatMap { if (it.isEmpty()) tmp.listFiles().orEmpty().toList() else listOf(File(tmp, it)) }.distinct()
             var ok = 0
             for (src in tops) if (src.exists() && transfer(t, src, File(dest, src.name), move = true, sameVolume = true)) ok++
-            return t.result("$ok item diekstrak ke ${dest.name}")
+            return t.result("$ok items extracted to ${dest.name}")
         } finally {
             list.delete()
             tmp.deleteRecursively()
@@ -605,7 +605,7 @@ object Ops {
         } finally {
             list.delete()
         }
-        return t.result("${op.srcs.size} item dikompres ke ${out.name}")
+        return t.result("${op.srcs.size} items compressed to ${out.name}")
     }
 
     /** Drops from other apps (DeX): content URIs, always renamed on conflict. */
@@ -626,7 +626,7 @@ object Ops {
             if (dst.exists()) dst = freeName(dst)
             t.current = name
             try {
-                (cr.openInputStream(uri) ?: throw IOException("tidak bisa dibaca")).use { input ->
+                (cr.openInputStream(uri) ?: throw IOException("cannot be read")).use { input ->
                     FileOutputStream(dst).use { out ->
                         while (true) {
                             t.checkpoint()
@@ -646,6 +646,6 @@ object Ops {
                 throw e
             }
         }
-        return t.result("$ok item diimpor ke ${File(op.destDir).name}")
+        return t.result("$ok items imported to ${File(op.destDir).name}")
     }
 }

@@ -7,8 +7,8 @@ import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 
 enum class Category(val label: String) {
-    Images("Gambar"), Videos("Video"), Audio("Audio"), Documents("Dokumen"),
-    Archives("Arsip"), Apks("APK"), Recent("Terbaru"),
+    Images("Images"), Videos("Videos"), Audio("Audio"), Documents("Documents"),
+    Archives("Archives"), Apks("APK"), Recent("Recent"),
 }
 
 /** Category views come from MediaStore: indexed, no folder walk. */

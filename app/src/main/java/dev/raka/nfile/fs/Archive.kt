@@ -12,10 +12,10 @@ object Archive {
     const val SEP = "!/"
     /** Tapping these opens them as folders. */
     val OPEN = setOf("zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "lz4", "iso", "cab", "lzh", "arj", "cbz", "cbr", "cb7", "wim")
-    /** Can be browsed from "Lihat isi" (APK and friends are ZIPs). */
+    /** Can be browsed from "View contents" (APK and friends are ZIPs). */
     val EXTS = OPEN + setOf("apk", "apks", "xapk", "jar", "aar", "epub")
 
-    class PasswordNeeded : IOException("Arsip ini ber-password")
+    class PasswordNeeded : IOException("This archive is password-protected")
 
     /** In memory only, per archive path, for this app session. */
     val passwords = ConcurrentHashMap<String, String>()

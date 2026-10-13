@@ -2,8 +2,6 @@
 
 An Android file manager optimized for Galaxy S26 (arm64, sideload). Built with Kotlin, Compose, and Material 3. Requires Android 11+ (`minSdk 30`, `targetSdk 36`).
 
-The app UI is currently in Indonesian. UI labels below match the app; repository documentation is in English.
-
 ## Build
 
 ```sh
@@ -64,25 +62,25 @@ Browse archives like folders: 7z, ZIP (including AES), RAR/RAR5, tar, gz, bz2, x
 
 ## Android/data, Android/obb, and root
 
-- **Shizuku**: install and start Shizuku through wireless debugging or adb, then open **Alat → Shizuku** and grant permission.
-- **Root**: open **Alat → Root**. Root access activates only if `su` grants UID 0.
+- **Shizuku**: install and start Shizuku through wireless debugging or adb, then open **Tools → Shizuku** and grant permission.
+- **Root**: open **Tools → Root**. Root access activates only if `su` grants UID 0.
 
 These locations have no trash: deletion is always permanent and requires confirmation. Copy conflicts automatically use a numbered name such as `name (1)`.
 
 ## Networking
 
-Open **Jaringan → Tambah** to add SMB (share name required), SFTP, FTP, FTPS, or WebDAV connections. **Tes** checks login and directory listing without saving. Servers appear in the wide-layout sidebar; F5/F6 work between the phone and servers, or between two servers.
+Open **Network → Add** to add SMB (share name required), SFTP, FTP, FTPS, or WebDAV connections. **Test** checks login and directory listing without saving. Servers appear in the wide-layout sidebar; F5/F6 work between the phone and servers, or between two servers.
 
 - Cross-source copy/move uses the same operation queue, with conflict handling, pause, and cancel. Moving deletes the source only after the file reaches its destination.
 - Server deletion is always permanent and requires confirmation.
 - Opening a remote file downloads it to the cache before opening it.
 - SFTP saves the host key on first connection (`files/known_hosts`) and rejects changed keys. Only password login is supported.
 - Automatic discovery finds SMB/SFTP servers advertising through mDNS (Samba, NAS, macOS). Add Windows PCs manually by IP address.
-- **FTP server**: open **Jaringan → Bagikan HP ke PC**. Connect to `ftp://<phone-IP>:2121` with username `nfile` and the password generated per installation. Passive ports: 2122–2130. Traffic is not encrypted; turn the server off after use.
+- **FTP server**: open **Network → Share phone with PC**. Connect to `ftp://<phone-IP>:2121` with username `nfile` and the password generated per installation. Passive ports: 2122–2130. Traffic is not encrypted; turn the server off after use.
 
 ## Third-party licenses
 
-`app/src/main/assets/licenses.txt` contains component details, Apache NOTICE content, and license texts (Apache 2.0, MIT, BSD/ISC, Bouncy Castle, and 7-Zip with LGPL 2.1). View it through **Alat → Lisensi open source**. Dependency `META-INF/LICENSE*` and `NOTICE*` files are excluded during packaging because their paths conflict; their content is included in the asset instead. **Update this asset whenever dependencies are added or upgraded.**
+`app/src/main/assets/licenses.txt` contains component details, Apache NOTICE content, and license texts (Apache 2.0, MIT, BSD/ISC, Bouncy Castle, and 7-Zip with LGPL 2.1). View it through **Tools → Open source licenses**. Dependency `META-INF/LICENSE*` and `NOTICE*` files are excluded during packaging because their paths conflict; their content is included in the asset instead. **Update this asset whenever dependencies are added or upgraded.**
 
 ## Releases
 

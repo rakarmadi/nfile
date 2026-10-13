@@ -180,7 +180,7 @@ class AppState(val activity: ComponentActivity) {
         scope.launch { Priv.version.collect { if (it > 0) reloadVisible() } }
         scope.launch {
             Ops.results.collect { r ->
-                val res = snackbar.showSnackbar(r.message, if (r.undo != null) "Urungkan" else null, duration = SnackbarDuration.Short)
+                val res = snackbar.showSnackbar(r.message, if (r.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
                 if (res == SnackbarResult.ActionPerformed) r.undo?.let { Ops.enqueue(ctx, it) }
             }
         }
@@ -196,7 +196,7 @@ class AppState(val activity: ComponentActivity) {
     fun setRoot(enabled: Boolean) {
         scope.launch {
             if (enabled && !RootShell.available()) {
-                snackbar.showSnackbar("Root tidak tersedia atau ditolak")
+                snackbar.showSnackbar("Root unavailable or denied")
                 return@launch
             }
             prefs.root = enabled
@@ -241,7 +241,7 @@ class AppState(val activity: ComponentActivity) {
         scope.launch {
             runCatching { Remotes.use(c) { it.home } }
                 .onSuccess { openLocation(Location.Remote(c.id, it)) }
-                .onFailure { snackbar.showSnackbar("${c.name}: ${it.message ?: "gagal terhubung"}") }
+                .onFailure { snackbar.showSnackbar("${c.name}: ${it.message ?: "connection failed"}") }
         }
     }
 
@@ -327,7 +327,7 @@ class AppState(val activity: ComponentActivity) {
                             is Location.Cat -> Media.query(ctx, loc.category)
                             is Location.Archive -> Archive.list(loc.archive, loc.dir)
                             is Location.Remote -> {
-                                val c = conn(loc.connId) ?: throw IOException("Koneksi sudah dihapus")
+                                val c = conn(loc.connId) ?: throw IOException("Connection was deleted")
                                 Remotes.use(c) { it.list(loc.path) }
                             }
                         }
@@ -359,8 +359,8 @@ class AppState(val activity: ComponentActivity) {
     }
 
     private fun describe(e: Throwable) = when (e) {
-        is AccessDeniedException -> "Akses ditolak"
-        is NoSuchFileException -> "Folder tidak ditemukan"
+        is AccessDeniedException -> "Access denied"
+        is NoSuchFileException -> "Folder not found"
         else -> e.message ?: e.javaClass.simpleName
     }
 
@@ -483,7 +483,7 @@ class AppState(val activity: ComponentActivity) {
     private fun openRemote(c: Conn, e: Entry) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            launch { snackbar.showSnackbar("Mengunduh ${e.name}…", duration = SnackbarDuration.Indefinite) }
+            launch { snackbar.showSnackbar("Downloading ${e.name}…", duration = SnackbarDuration.Indefinite) }
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     val dir = File(ctx.cacheDir, "net/" + Integer.toHexString("${c.id}${e.path}${e.modified}".hashCode())).apply { mkdirs() }
@@ -495,7 +495,7 @@ class AppState(val activity: ComponentActivity) {
                 }
             }
             snackbar.currentSnackbarData?.dismiss()
-            r.onSuccess { openFile(it.path) }.onFailure { snackbar.showSnackbar(it.message ?: "Gagal mengunduh") }
+            r.onSuccess { openFile(it.path) }.onFailure { snackbar.showSnackbar(it.message ?: "Download failed") }
         }
     }
 
@@ -510,7 +510,7 @@ class AppState(val activity: ComponentActivity) {
                 Priv.run("mkdir -p ${Priv.q(dir.path)} && cp -- ${Priv.q(e.path)} ${Priv.q(dir.path)}/")
                 File(dir, e.name).path
             }
-            r.onSuccess { openFile(it) }.onFailure { snackbar.showSnackbar(it.message ?: "Gagal membuka") }
+            r.onSuccess { openFile(it) }.onFailure { snackbar.showSnackbar(it.message ?: "Failed to open") }
         }
     }
 
@@ -546,7 +546,7 @@ class AppState(val activity: ComponentActivity) {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     val idx = Archive.index(archive)
-                    val item = idx.files[inner] ?: throw IOException("Tidak ditemukan di arsip")
+                    val item = idx.files[inner] ?: throw IOException("Not found in archive")
                     val dir = File(zipCache, Integer.toHexString("$archive@${File(archive).lastModified()}".hashCode()))
                     val out = File(dir, inner)
                     if (!(out.exists() && out.length() == item.size)) {
@@ -563,7 +563,7 @@ class AppState(val activity: ComponentActivity) {
                     out
                 }
             }
-            r.onSuccess { openFile(it.path, tab) }.onFailure { snackbar.showSnackbar(it.message ?: "Gagal membuka") }
+            r.onSuccess { openFile(it.path, tab) }.onFailure { snackbar.showSnackbar(it.message ?: "Failed to open") }
         }
     }
 
@@ -604,7 +604,7 @@ class AppState(val activity: ComponentActivity) {
         val to = remoteOf(dest)
         when {
             archive != null && to != null -> {
-                scope.launch { snackbar.showSnackbar("Ekstrak ke folder di HP dulu, lalu salin ke server") }
+                scope.launch { snackbar.showSnackbar("Extract to a phone folder first, then copy to the server") }
                 return false
             }
             archive != null -> withPassword(archive) { Ops.enqueue(ctx, Op.Extract(archive, paths, dir)) }
@@ -618,7 +618,7 @@ class AppState(val activity: ComponentActivity) {
     fun extractHere(archive: String) {
         scope.launch {
             if (archive.startsWith(zipCache.path)) {
-                snackbar.showSnackbar("Arsip di dalam arsip: pilih file, Salin, lalu Tempel di folder tujuan")
+                snackbar.showSnackbar("Archive inside archive: select files, Copy, then Paste in the destination folder")
                 return@launch
             }
             val dest = withContext(Dispatchers.IO) {
@@ -629,7 +629,7 @@ class AppState(val activity: ComponentActivity) {
                 }
             }
             dest.onSuccess { d -> withPassword(archive) { Ops.enqueue(ctx, Op.Extract(archive, listOf(""), d.path)) } }
-                .onFailure { if (it is Archive.PasswordNeeded) dialog = Dialog.Password(archive) { extractHere(archive) } else snackbar.showSnackbar(it.message ?: "Gagal") }
+                .onFailure { if (it is Archive.PasswordNeeded) dialog = Dialog.Password(archive) { extractHere(archive) } else snackbar.showSnackbar(it.message ?: "Failed") }
         }
     }
 
@@ -675,7 +675,7 @@ class AppState(val activity: ComponentActivity) {
         }
     }
 
-    /** Servers and shell-only folders have no Sampah: deleting there is permanent, so it always asks first. */
+    /** Servers and shell-only folders have no Trash: deleting there is permanent, so it always asks first. */
     fun trash(paths: List<String>) {
         if (paths.isEmpty()) return
         if (remoteOf(tab) != null || paths.any { Priv.restricted(it, volumes) }) return deleteForever(paths)
@@ -693,18 +693,18 @@ class AppState(val activity: ComponentActivity) {
             if (remote != null) {
                 val to = rjoin(rparent(e.path), name)
                 Remotes.use(remote) { fs ->
-                    if (fs.stat(to) != null) throw IOException("“$name” sudah ada")
+                    if (fs.stat(to) != null) throw IOException("“$name” already exists")
                     fs.rename(e.path, to)
                 }
                 return@io
             }
             val dst = File(e.parent, name)
             if (Priv.restricted(e.path, volumes)) {
-                if (Priv.exists(dst.path)) throw IOException("“$name” sudah ada")
+                if (Priv.exists(dst.path)) throw IOException("“$name” already exists")
                 Priv.run("mv -- ${Priv.q(e.path)} ${Priv.q(dst.path)}")
             } else {
-                if (dst.exists()) throw IOException("“$name” sudah ada")
-                if (!File(e.path).renameTo(dst)) throw IOException("Gagal ganti nama")
+                if (dst.exists()) throw IOException("“$name” already exists")
+                if (!File(e.path).renameTo(dst)) throw IOException("Rename failed")
             }
             if (e.path in bookmarks) saveBookmarks(bookmarks.map { if (it == e.path) dst.path else it })
         }
@@ -716,19 +716,19 @@ class AppState(val activity: ComponentActivity) {
             if (remote != null) {
                 val p = rjoin(dir, name)
                 Remotes.use(remote) { fs ->
-                    if (fs.stat(p) != null) throw IOException("“$name” sudah ada")
+                    if (fs.stat(p) != null) throw IOException("“$name” already exists")
                     if (folder) fs.mkdir(p) else fs.write(p, 0) {}
                 }
                 return@io
             }
             val f = File(dir, name)
             if (Priv.restricted(dir, volumes)) {
-                if (Priv.exists(f.path)) throw IOException("“$name” sudah ada")
+                if (Priv.exists(f.path)) throw IOException("“$name” already exists")
                 Priv.run((if (folder) "mkdir -- " else "touch -- ") + Priv.q(f.path))
                 return@io
             }
-            if (f.exists()) throw IOException("“$name” sudah ada")
-            if (!(if (folder) f.mkdir() else f.createNewFile())) throw IOException("Gagal membuat “$name”")
+            if (f.exists()) throw IOException("“$name” already exists")
+            if (!(if (folder) f.mkdir() else f.createNewFile())) throw IOException("Failed to create “$name”")
         }
     }
 
@@ -769,7 +769,7 @@ class AppState(val activity: ComponentActivity) {
     private fun io(block: suspend () -> Unit) {
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { block() } }
-            r.exceptionOrNull()?.let { snackbar.showSnackbar(it.message ?: "Gagal") }
+            r.exceptionOrNull()?.let { snackbar.showSnackbar(it.message ?: "Failed") }
             reloadVisible()
         }
     }

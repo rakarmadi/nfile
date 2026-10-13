@@ -12,7 +12,7 @@ object TextFiles {
     const val CONTENT_SEARCH_MAX = 8_000_000L
 }
 
-/** "Cari isi file": walks [root] and greps text files. Slow by nature, so results stream through [onHit]. */
+/** "Search file contents": walks [root] and greps text files. Slow by nature, so results stream through [onHit]. */
 object ContentSearch {
     suspend fun run(root: String, query: String, hidden: Boolean, onHit: suspend (Entry, String) -> Unit) {
         val q = query.trim()

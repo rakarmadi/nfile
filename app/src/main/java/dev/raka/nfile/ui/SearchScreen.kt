@@ -110,9 +110,9 @@ fun SearchScreen(s: AppState, st: SearchState) {
             TextField(
                 st.query, { st.query = it },
                 Modifier.fillMaxWidth().padding(12.dp).focusRequester(focus),
-                placeholder = { Text("Cari nama file") },
-                leadingIcon = { IconButton(onClick = { s.search = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tutup pencarian") } },
-                trailingIcon = if (st.query.isNotEmpty()) { { IconButton(onClick = { st.query = "" }) { Icon(Icons.Filled.Close, "Hapus teks") } } } else null,
+                placeholder = { Text("Search file names") },
+                leadingIcon = { IconButton(onClick = { s.search = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search") } },
+                trailingIcon = if (st.query.isNotEmpty()) { { IconButton(onClick = { st.query = "" }) { Icon(Icons.Filled.Close, "Clear text") } } } else null,
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -120,18 +120,18 @@ fun SearchScreen(s: AppState, st: SearchState) {
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 st.folder?.let { f ->
-                    FilterChip(st.inFolder, { st.inFolder = !st.inFolder }, { Text("Di ${f.substringAfterLast('/')}") })
+                    FilterChip(st.inFolder, { st.inFolder = !st.inFolder }, { Text("In ${f.substringAfterLast('/')}") })
                 }
                 KINDS.forEach { k -> FilterChip(st.kind == k, { st.kind = if (st.kind == k) null else k }, { Text(k.label) }) }
                 FilterChip(st.big, { st.big = !st.big }, { Text("> 10 MB") })
-                FilterChip(st.recent, { st.recent = !st.recent }, { Text("7 hari") })
-                FilterChip(st.content, { st.content = !st.content }, { Text("Cari isi file") })
+                FilterChip(st.recent, { st.recent = !st.recent }, { Text("7 days") })
+                FilterChip(st.content, { st.content = !st.content }, { Text("Search file contents") })
             }
             Text(
                 when {
-                    st.busy && st.content -> "Mencari isi file… ${st.results.size} hasil"
-                    st.tookMs >= 0 -> "${Fmt.count(st.results.size)} hasil · ${st.tookMs} ms"
-                    else -> "Ketik nama, atau pilih filter"
+                    st.busy && st.content -> "Searching file contents… ${st.results.size} results"
+                    st.tookMs >= 0 -> "${Fmt.count(st.results.size)} results · ${st.tookMs} ms"
+                    else -> "Type a name, or pick a filter"
                 },
                 Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -142,7 +142,7 @@ fun SearchScreen(s: AppState, st: SearchState) {
                     items(st.results, key = { it.path }) { e -> ResultRow(s, st, e) }
                 }
                 if (!st.busy && st.tookMs >= 0 && st.results.isEmpty()) {
-                    Box(Modifier.align(Alignment.Center)) { EmptyState(Icons.Filled.SearchOff, "Tidak ada hasil") }
+                    Box(Modifier.align(Alignment.Center)) { EmptyState(Icons.Filled.SearchOff, "No results") }
                 }
             }
         }
@@ -170,11 +170,11 @@ private fun ResultRow(s: AppState, st: SearchState, e: Entry) {
         Column(Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)) {
             Text(mark(e.name, st.query.trim(), MaterialTheme.colorScheme.primary), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                snippet?.let { "isi: $it" } ?: "$where · ${if (e.isDir) "folder" else Fmt.size(e.size)} · ${Fmt.date(e.modified)}",
+                snippet?.let { "content: $it" } ?: "$where · ${if (e.isDir) "folder" else Fmt.size(e.size)} · ${Fmt.date(e.modified)}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = { s.reveal(e.path) }) { Icon(Icons.Filled.FolderOpen, "Buka folder ${e.name}") }
+        IconButton(onClick = { s.reveal(e.path) }) { Icon(Icons.Filled.FolderOpen, "Show containing folder of ${e.name}") }
     }
 }
 

@@ -21,12 +21,12 @@ object TrashBin {
     @Synchronized
     fun put(path: String, volumeRoot: String, now: Long = System.currentTimeMillis()): Item {
         val src = File(path)
-        if (!src.exists()) throw IOException("Tidak ditemukan")
-        if (path.startsWith("$volumeRoot/$DIR/") || path == "$volumeRoot/$DIR") throw IOException("Sudah ada di Sampah")
+        if (!src.exists()) throw IOException("Not found")
+        if (path.startsWith("$volumeRoot/$DIR/") || path == "$volumeRoot/$DIR") throw IOException("Already in Trash")
         val base = File(volumeRoot, DIR)
         val files = File(base, "files")
         val info = File(base, "info")
-        if (!files.isDirectory && !files.mkdirs() || !info.isDirectory && !info.mkdirs()) throw IOException("Gagal membuat folder Sampah")
+        if (!files.isDirectory && !files.mkdirs() || !info.isDirectory && !info.mkdirs()) throw IOException("Failed to create Trash folder")
         File(base, ".nomedia").createNewFile() // keep trashed photos out of the gallery
         val stamp = now.toString(36)
         var id = stamp
@@ -36,7 +36,7 @@ object TrashBin {
         item.info.writeText("$now\n$path")
         if (!src.renameTo(item.file)) {
             item.info.delete()
-            throw IOException("Gagal memindah ke Sampah")
+            throw IOException("Failed to move to Trash")
         }
         return item
     }
@@ -60,13 +60,13 @@ object TrashBin {
         var dst = File(item.originalPath)
         dst.parentFile?.mkdirs()
         if (dst.exists()) dst = freeName(dst)
-        if (!item.file.renameTo(dst)) throw IOException("Gagal memulihkan")
+        if (!item.file.renameTo(dst)) throw IOException("Failed to restore")
         item.info.delete()
         return dst.path
     }
 
     fun purge(item: Item) {
-        if (!item.file.deleteRecursively()) throw IOException("Gagal menghapus")
+        if (!item.file.deleteRecursively()) throw IOException("Failed to delete")
         item.info.delete()
     }
 

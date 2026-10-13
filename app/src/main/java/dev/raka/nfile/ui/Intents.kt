@@ -24,7 +24,7 @@ object Intents {
         val i = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri(act, path), mime(path))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val pick = Intent.createChooser(i, "Buka dengan")
+        val pick = Intent.createChooser(i, "Open with")
         try {
             act.startActivity(if (chooser) pick else i)
         } catch (_: android.content.ActivityNotFoundException) {
@@ -61,7 +61,7 @@ object Intents {
             uris.drop(1).forEach { addItem(ClipData.Item(it)) }
         }
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        act.startActivity(Intent.createChooser(i, "Bagikan"))
+        act.startActivity(Intent.createChooser(i, "Share"))
     }
 
     /** Drag payload: path as text (for our own panes), content URI (for other apps). */

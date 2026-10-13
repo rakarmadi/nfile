@@ -85,12 +85,12 @@ fun NetworkScreen(s: AppState, showTopBar: Boolean = true) {
     val found = rememberDiscovery()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
-            if (showTopBar) item { TopAppBar(title = { Text("Jaringan") }) }
-            item { SectionHeader("Tersimpan") }
+            if (showTopBar) item { TopAppBar(title = { Text("Network") }) }
+            item { SectionHeader("Saved") }
             if (s.conns.isEmpty()) {
                 item {
                     Text(
-                        "Belum ada. Tambah SMB, SFTP, FTP, atau WebDAV.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        "None yet. Add SMB, SFTP, FTP, or WebDAV.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -98,13 +98,13 @@ fun NetworkScreen(s: AppState, showTopBar: Boolean = true) {
             items(s.conns, key = { it.id }) { c -> ConnRow(s, c) }
             val fresh = found.filter { f -> s.conns.none { it.host == f.host && it.proto == f.proto } }
             if (fresh.isNotEmpty()) {
-                item { SectionHeader("Terdeteksi di Wi-Fi ini") }
+                item { SectionHeader("Discovered on this Wi-Fi") }
                 items(fresh, key = { "${it.proto}:${it.host}:${it.port}" }) { f ->
                     ListItem(
                         headlineContent = { Text(f.name) },
                         supportingContent = { Text(f.subtitle) },
                         leadingContent = { Icon(f.proto.icon(), null) },
-                        trailingContent = { Icon(Icons.Filled.Add, "Simpan") },
+                        trailingContent = { Icon(Icons.Filled.Add, "Save") },
                         modifier = Modifier.clickable { s.dialog = Dialog.EditConn(null, preset = f) },
                     )
                 }
@@ -118,7 +118,7 @@ fun NetworkScreen(s: AppState, showTopBar: Boolean = true) {
         ExtendedFloatingActionButton(
             onClick = { s.dialog = Dialog.EditConn(null) },
             icon = { Icon(Icons.Filled.Add, null) },
-            text = { Text("Tambah") },
+            text = { Text("Add") },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }
@@ -134,10 +134,10 @@ private fun ConnRow(s: AppState, c: Conn) {
         leadingContent = { Icon(c.proto.icon(), null, tint = MaterialTheme.colorScheme.primary) },
         trailingContent = {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Opsi ${c.name}") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Options for ${c.name}") }
                 DropdownMenu(menu, { menu = false }) {
                     MenuItem("Edit", Icons.Filled.Edit) { menu = false; s.dialog = Dialog.EditConn(c) }
-                    MenuItem("Hapus", Icons.Filled.Delete) { menu = false; confirm = true }
+                    MenuItem("Delete", Icons.Filled.Delete) { menu = false; confirm = true }
                 }
             }
         },
@@ -146,10 +146,10 @@ private fun ConnRow(s: AppState, c: Conn) {
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Hapus koneksi “${c.name}”?") },
-            text = { Text("Hanya koneksi yang dihapus, file di server tetap ada.") },
-            confirmButton = { TextButton(onClick = { confirm = false; s.deleteConn(c) }) { Text("Hapus", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Batal") } },
+            title = { Text("Delete connection “${c.name}”?") },
+            text = { Text("Only the connection is removed; files on the server are untouched.") },
+            confirmButton = { TextButton(onClick = { confirm = false; s.deleteConn(c) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
     }
 }
@@ -164,8 +164,8 @@ private fun FtpServerCard(s: AppState) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.PhoneAndroid, null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text("Bagikan HP ke PC", style = MaterialTheme.typography.titleSmall)
-                    Text("Penyimpanan internal lewat FTP, di Wi-Fi yang sama", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Share phone with PC", style = MaterialTheme.typography.titleSmall)
+                    Text("Internal storage over FTP, on the same Wi-Fi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(running != null, { on -> if (on) FtpServerService.start(s.ctx, root) else FtpServerService.stop(s.ctx) })
             }
@@ -174,7 +174,7 @@ private fun FtpServerCard(s: AppState) {
                 Text(r.url, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace, modifier = Modifier.clickable { s.copyPath(r.url) })
                 Text("User ${r.user} · password ${r.password}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "FTP tidak terenkripsi: nyalakan hanya di jaringan yang kamu percaya, matikan setelah selesai.",
+                    "FTP is unencrypted: turn it on only on networks you trust, and switch it off when finished.",
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -204,7 +204,7 @@ fun ConnDialog(s: AppState, d: Dialog.EditConn, onDismiss: () -> Unit) {
     val ok = host.isNotBlank() && (port.isEmpty() || port.toIntOrNull() in 1..65535) && (proto != Proto.SMB || root.isNotBlank())
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (d.conn == null) "Tambah koneksi" else "Edit koneksi") },
+        title = { Text(if (d.conn == null) "Add connection" else "Edit connection") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -215,21 +215,21 @@ fun ConnDialog(s: AppState, d: Dialog.EditConn, onDismiss: () -> Unit) {
                         }, { Text(p.label) })
                     }
                 }
-                Field("Nama (opsional)", name) { name = it }
+                Field("Name (optional)", name) { name = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Field("Host / IP", host, Modifier.weight(2f), KeyboardType.Uri) { host = it }
                     Field("Port", port, Modifier.weight(1f), KeyboardType.Number) { port = it.filter(Char::isDigit) }
                 }
-                Field(if (proto == Proto.SMB) "User (DOMAIN\\user, kosong = tamu)" else "User", user) { user = it }
+                Field(if (proto == Proto.SMB) "User (DOMAIN\\user, empty = guest)" else "User", user) { user = it }
                 OutlinedTextField(
                     password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
                 Field(
                     when (proto) {
-                        Proto.SMB -> "Nama share (wajib)"
-                        Proto.WEBDAV -> "Path dasar, mis. remote.php/dav/files/raka"
-                        else -> "Folder awal (opsional)"
+                        Proto.SMB -> "Share name (required)"
+                        Proto.WEBDAV -> "Base path, e.g. remote.php/dav/files/raka"
+                        else -> "Initial folder (optional)"
                     },
                     root,
                 ) { root = it }
@@ -240,26 +240,26 @@ fun ConnDialog(s: AppState, d: Dialog.EditConn, onDismiss: () -> Unit) {
                     }
                 }
                 if (proto == Proto.SFTP) {
-                    Text("Kunci host disimpan saat pertama terhubung; kalau berubah, koneksi ditolak.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("The host key is saved on first connect; if it changes, the connection is refused.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (proto == Proto.FTP || (proto == Proto.WEBDAV && !https)) {
-                    Text("Tidak terenkripsi: password terkirim apa adanya.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text("Unencrypted: the password is sent as-is.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it == "Berhasil terhubung") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
+                result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it == "Connected successfully") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(onClick = { s.saveConn(build()); onDismiss() }, enabled = ok) { Text("Simpan") } },
+        confirmButton = { TextButton(onClick = { s.saveConn(build()); onDismiss() }, enabled = ok) { Text("Save") } },
         dismissButton = {
             Row {
                 TextButton(enabled = ok && !testing, onClick = {
                     testing = true
-                    result = "Menghubungkan…"
+                    result = "Connecting…"
                     scope.launch {
-                        result = s.testConn(build()) ?: "Berhasil terhubung"
+                        result = s.testConn(build()) ?: "Connected successfully"
                         testing = false
                     }
-                }) { Text("Tes") }
-                TextButton(onClick = onDismiss) { Text("Batal") }
+                }) { Text("Test") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
     )

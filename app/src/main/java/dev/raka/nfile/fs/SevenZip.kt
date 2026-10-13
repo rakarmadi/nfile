@@ -19,12 +19,12 @@ object SevenZip {
         val needsPassword get() = "Wrong password" in output || "Enter password" in output || "Can not open encrypted archive" in output
         val message: String
             get() = when {
-                cancelled -> "Dibatalkan"
-                needsPassword -> "Password salah atau dibutuhkan"
+                cancelled -> "Canceled"
+                needsPassword -> "Wrong or missing password"
                 else -> output.lines().map { it.trim() }
                     .filter { it.startsWith("ERROR") || it.startsWith("Error") || it.startsWith("Can not") || it.startsWith("Cannot") }
                     .distinct().take(2).joinToString(" · ")
-                    .ifBlank { "7-Zip gagal (kode $code)" }
+                    .ifBlank { "7-Zip failed (code $code)" }
             }
     }
 

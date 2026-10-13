@@ -1,8 +1,8 @@
-nFile memakai komponen open source berikut. Terima kasih kepada para pembuatnya.
+nFile uses the following open-source components. Thanks to their makers.
 
-Apache License 2.0 (teks lengkap di bawah):
+Apache License 2.0 (full text below):
   AndroidX, Jetpack Compose, Material Components/Icons - Google / The Android Open Source Project
-  Kotlin, kotlinx.coroutines - JetBrains s.r.o. dan kontributor Kotlin
+  Kotlin, kotlinx.coroutines - JetBrains s.r.o. and Kotlin contributors
   OkHttp 5.5.0, Okio 3.18.1 - Square, Inc.
   smbj 0.15.0, asn-one 0.6.0 - Jeroen van Erp (Hierynomus)
   Apache Commons Net 3.13.0, Apache Commons IO 2.21.0 - The Apache Software Foundation
@@ -14,10 +14,10 @@ MIT License:
 Bouncy Castle Licence (MIT):
   Bouncy Castle Crypto (bcprov) 1.85.2 - The Legion of the Bouncy Castle Inc.
 BSD 3-Clause / ISC:
-  JSch 2.28.8 (fork mwiede) - JCraft, Inc. dan kontributor; berisi JZlib dan jBCrypt
-GNU LGPL 2.1 + batasan unRAR + BSD:
-  7-Zip 26.04 (lib7zz.so) - Igor Pavlov. Dikompilasi tanpa modifikasi dari sumber resmi:
-  https://github.com/ip7z/7zip/releases/tag/26.04 (skrip build: native/build-7zz.sh di repo nFile)
+  JSch 2.28.8 (mwiede fork) - JCraft, Inc. and contributors; includes JZlib and jBCrypt
+GNU LGPL 2.1 + unRAR restriction + BSD:
+  7-Zip 26.04 (lib7zz.so) - Igor Pavlov. Compiled unmodified from the official source:
+  https://github.com/ip7z/7zip/releases/tag/26.04 (build script: native/build-7zz.sh in the nFile repo)
 
 ========================================================================
 7-Zip 26.04

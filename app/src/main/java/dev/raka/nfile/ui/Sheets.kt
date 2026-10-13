@@ -97,23 +97,23 @@ fun Dialogs(s: AppState) {
     val close = { s.dialog = null }
     when (val d = s.dialog) {
         null -> {}
-        is Dialog.Rename -> NameDialog("Ganti nama", d.entry.name, d.entry.isDir, "Simpan", close) { name, _ ->
+        is Dialog.Rename -> NameDialog("Rename", d.entry.name, d.entry.isDir, "Save", close) { name, _ ->
             s.rename(d.entry, name); close()
         }
-        is Dialog.Create -> NameDialog("Buat baru", "", true, "Buat", close, chooseKind = true) { name, folder ->
+        is Dialog.Create -> NameDialog("New", "", true, "Create", close, chooseKind = true) { name, folder ->
             s.create(d.dir, name, folder); close()
         }
         is Dialog.EditPath -> PathDialog(s, close)
         is Dialog.ConfirmDelete -> AlertDialog(
             onDismissRequest = close,
-            title = { Text("Hapus permanen ${d.paths.size} item?") },
-            text = { Text(if (d.conn != null) "Dihapus dari ${d.conn.name}. Tidak bisa dipulihkan." else "Tidak masuk Sampah dan tidak bisa dipulihkan.") },
+            title = { Text("Delete ${d.paths.size} items permanently?") },
+            text = { Text(if (d.conn != null) "Deleted from ${d.conn.name}. This cannot be undone." else "Skips Trash and cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = { Ops.enqueue(s.ctx, Op.Delete(d.paths, d.conn)); close() }) {
-                    Text("Hapus permanen", color = MaterialTheme.colorScheme.error)
+                    Text("Delete permanently", color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = close) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
         is Dialog.EmptyTrash -> TrashEmptyDialog(s, close)
         is Dialog.Props -> PropsSheet(s, d.entry, close)
@@ -129,14 +129,14 @@ fun Dialogs(s: AppState) {
 @Composable
 private fun CompressDialog(s: AppState, d: Dialog.Compress, onDismiss: () -> Unit) {
     val first = File(d.paths[0])
-    val base = if (d.paths.size == 1) (if (first.isDirectory) first.name else first.nameWithoutExtension) else File(d.dir).name.ifEmpty { "Arsip" }
+    val base = if (d.paths.size == 1) (if (first.isDirectory) first.name else first.nameWithoutExtension) else File(d.dir).name.ifEmpty { "Archive" }
     var name by remember { mutableStateOf(base) }
     var sevenZ by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     val ok = name.isNotBlank() && '/' !in name
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Kompres ${d.paths.size} item") },
+        title = { Text("Compress ${d.paths.size} items") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -144,20 +144,20 @@ private fun CompressDialog(s: AppState, d: Dialog.Compress, onDismiss: () -> Uni
                     FilterChip(sevenZ, { sevenZ = true }, { Text("7z") })
                 }
                 OutlinedTextField(
-                    name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nama") }, singleLine = true,
+                    name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true,
                     suffix = { Text(if (sevenZ) ".7z" else ".zip") },
                 )
                 OutlinedTextField(
-                    password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password (opsional)") }, singleLine = true,
+                    password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password (optional)") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    supportingText = { Text(if (sevenZ) "AES-256, nama file ikut dienkripsi" else "AES-256 (nama file tetap terlihat)") },
+                    supportingText = { Text(if (sevenZ) "AES-256, file names are encrypted too" else "AES-256 (file names stay visible)") },
                 )
             }
         },
         confirmButton = {
-            TextButton(enabled = ok, onClick = { s.compress(d.paths, d.dir, name.trim() + if (sevenZ) ".7z" else ".zip", password); onDismiss() }) { Text("Kompres") }
+            TextButton(enabled = ok, onClick = { s.compress(d.paths, d.dir, name.trim() + if (sevenZ) ".7z" else ".zip", password); onDismiss() }) { Text("Compress") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -172,7 +172,7 @@ private fun PasswordDialog(d: Dialog.Password, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Password arsip") },
+        title = { Text("Archive password") },
         text = {
             Column {
                 Text(d.archive.substringAfterLast('/'), Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -184,8 +184,8 @@ private fun PasswordDialog(d: Dialog.Password, onDismiss: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = go, enabled = password.isNotEmpty()) { Text("Buka") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+        confirmButton = { TextButton(onClick = go, enabled = password.isNotEmpty()) { Text("Open") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
@@ -203,8 +203,8 @@ private fun NameDialog(
     val name = value.text.trim()
     val error = when {
         name.isEmpty() -> null
-        '/' in name -> "Nama tidak boleh berisi /"
-        name == "." || name == ".." -> "Nama tidak valid"
+        '/' in name -> "Name cannot contain /"
+        name == "." || name == ".." -> "Invalid name"
         else -> null
     }
     val ok = name.isNotEmpty() && error == null && name != initial
@@ -222,7 +222,7 @@ private fun NameDialog(
                 }
                 OutlinedTextField(
                     value, { value = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                    label = { Text("Nama") }, singleLine = true, isError = error != null,
+                    label = { Text("Name") }, singleLine = true, isError = error != null,
                     supportingText = error?.let { { Text(it) } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (ok) onConfirm(name, folder) }),
@@ -230,7 +230,7 @@ private fun NameDialog(
             }
         },
         confirmButton = { TextButton(onClick = { onConfirm(name, folder) }, enabled = ok) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
@@ -241,10 +241,10 @@ private fun PathDialog(s: AppState, onDismiss: () -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
-    val go = { if (s.goToPath(value.text)) onDismiss() else error = "Folder tidak ditemukan" }
+    val go = { if (s.goToPath(value.text)) onDismiss() else error = "Folder not found" }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Buka path") },
+        title = { Text("Open path") },
         text = {
             OutlinedTextField(
                 value, { value = it; error = null }, Modifier.fillMaxWidth().focusRequester(focus),
@@ -253,8 +253,8 @@ private fun PathDialog(s: AppState, onDismiss: () -> Unit) {
                 keyboardActions = KeyboardActions(onGo = { go() }),
             )
         },
-        confirmButton = { TextButton(onClick = go) { Text("Buka") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+        confirmButton = { TextButton(onClick = go) { Text("Open") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
@@ -263,16 +263,16 @@ private fun PathDialog(s: AppState, onDismiss: () -> Unit) {
 private fun TrashEmptyDialog(s: AppState, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Kosongkan Sampah?") },
-        text = { Text("Semua item di Sampah dihapus permanen.") },
+        title = { Text("Empty Trash?") },
+        text = { Text("All items in Trash will be permanently deleted.") },
         confirmButton = {
             TextButton(onClick = {
                 onDismiss()
                 val items = dev.raka.nfile.fs.TrashBin.list(s.volumes.map { it.path })
                 if (items.isNotEmpty()) Ops.enqueue(s.ctx, Op.Purge(items))
-            }) { Text("Kosongkan", color = MaterialTheme.colorScheme.error) }
+            }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -293,35 +293,35 @@ private fun PropsSheet(s: AppState, e: Entry, onDismiss: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Kv("Lokasi", e.parent)
-            Kv("Ukuran", details?.size ?: "Menghitung…")
-            Kv("Diubah", Fmt.dateFull(e.modified))
-            details?.mode?.let { Kv("Izin", it, mono = true) }
-            if (!e.isDir && details?.let { it.hash != null } != false) Kv("SHA-256", details?.hash ?: "Menghitung…", mono = true, onClick = details?.hash?.takeIf { it.length == 64 }?.let { h -> { s.copyPath(h) } })
+            Kv("Location", e.parent)
+            Kv("Size", details?.size ?: "Calculating…")
+            Kv("Modified", Fmt.dateFull(e.modified))
+            details?.mode?.let { Kv("Permissions", it, mono = true) }
+            if (!e.isDir && details?.let { it.hash != null } != false) Kv("SHA-256", details?.hash ?: "Calculating…", mono = true, onClick = details?.hash?.takeIf { it.length == 64 }?.let { h -> { s.copyPath(h) } })
             Spacer(Modifier.height(8.dp))
             val act = { f: () -> Unit -> { onDismiss(); f() } }
             val open = { loc: Location -> act { s.section = Section.Files; s.navigate(s.tab, loc) } }
             when {
                 e.ext == "apk" -> {
                     SheetAction(Icons.Filled.InstallMobile, "Install", act { Intents.install(s.activity, e.path) })
-                    SheetAction(Icons.Filled.FolderZip, "Lihat isi APK", open(Location.Archive(e.path, "")))
+                    SheetAction(Icons.Filled.FolderZip, "Browse APK contents", open(Location.Archive(e.path, "")))
                 }
-                e.ext in Archive.EXTS -> SheetAction(Icons.Filled.FolderZip, "Lihat isi", open(Location.Archive(e.path, "")))
+                e.ext in Archive.EXTS -> SheetAction(Icons.Filled.FolderZip, "Browse contents", open(Location.Archive(e.path, "")))
             }
-            if (e.ext in Archive.OPEN) SheetAction(Icons.Filled.Unarchive, "Ekstrak di sini", act { s.extractHere(e.path) })
-            SheetAction(Icons.Filled.FolderZip, "Kompres", act { s.dialog = Dialog.Compress(listOf(e.path), e.parent) })
+            if (e.ext in Archive.OPEN) SheetAction(Icons.Filled.Unarchive, "Extract here", act { s.extractHere(e.path) })
+            SheetAction(Icons.Filled.FolderZip, "Compress", act { s.dialog = Dialog.Compress(listOf(e.path), e.parent) })
             if (!e.isDir) {
-                SheetAction(Icons.AutoMirrored.Filled.OpenInNew, "Buka dengan…", act { Intents.view(s.activity, e.path, chooser = true) })
-                SheetAction(Icons.Filled.Share, "Bagikan", act { Intents.share(s.activity, listOf(e)) })
+                SheetAction(Icons.AutoMirrored.Filled.OpenInNew, "Open with…", act { Intents.view(s.activity, e.path, chooser = true) })
+                SheetAction(Icons.Filled.Share, "Share", act { Intents.share(s.activity, listOf(e)) })
             } else {
                 val marked = e.path in s.bookmarks
-                SheetAction(if (marked) Icons.Filled.Star else Icons.Filled.StarBorder, if (marked) "Hapus bookmark" else "Bookmark", act { s.toggleBookmark(e.path) })
+                SheetAction(if (marked) Icons.Filled.Star else Icons.Filled.StarBorder, if (marked) "Remove bookmark" else "Bookmark", act { s.toggleBookmark(e.path) })
             }
-            SheetAction(Icons.Filled.Edit, "Ganti nama", act { s.dialog = Dialog.Rename(e) })
-            SheetAction(Icons.Filled.ContentCopy, "Salin", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), false) })
-            SheetAction(Icons.Filled.ContentCut, "Pindah", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), true) })
-            SheetAction(Icons.Filled.ContentCopy, "Salin path", act { s.copyPath(e.path) })
-            SheetAction(Icons.Filled.Delete, "Hapus", act { s.trash(listOf(e.path)) })
+            SheetAction(Icons.Filled.Edit, "Rename", act { s.dialog = Dialog.Rename(e) })
+            SheetAction(Icons.Filled.ContentCopy, "Copy", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), false) })
+            SheetAction(Icons.Filled.ContentCut, "Move", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), true) })
+            SheetAction(Icons.Filled.ContentCopy, "Copy path", act { s.copyPath(e.path) })
+            SheetAction(Icons.Filled.Delete, "Delete", act { s.trash(listOf(e.path)) })
         }
     }
 }
@@ -355,15 +355,15 @@ private fun details(s: AppState, e: Entry): Details {
         var files = 0
         var dirs = 0
         f.walkTopDown().forEach { if (it.isFile) { bytes += it.length(); files++ } else if (it != f) dirs++ }
-        "${Fmt.size(bytes)} · ${Fmt.count(files)} file, ${Fmt.count(dirs)} folder"
+        "${Fmt.size(bytes)} · ${Fmt.count(files)} files, ${Fmt.count(dirs)} folders"
     } else {
-        "${Fmt.size(e.size)} (${Fmt.count(e.size)} byte)"
+        "${Fmt.size(e.size)} (${Fmt.count(e.size)} bytes)"
     }
     val mode = runCatching { Os.stat(e.path) }.getOrNull()?.let { st -> "${modeString(st.st_mode)} uid ${st.st_uid}" }
     val hash = when {
         e.isDir -> null
-        e.size > HASH_LIMIT -> "Terlalu besar (> 2 GB)"
-        else -> runCatching { sha256(f) }.getOrElse { "Gagal: ${it.message}" }
+        e.size > HASH_LIMIT -> "Too large (> 2 GB)"
+        else -> runCatching { sha256(f) }.getOrElse { "Failed: ${it.message}" }
     }
     val apk = if (kindOf(e) == Kind.Apk) apkInfo(s, e.path) else null
     return Details(size, mode, hash, apk)
@@ -386,17 +386,17 @@ private fun modeString(m: Int): String {
     return type + bits.indices.joinToString("") { i -> if (m and (1 shl (8 - i)) != 0) bits[i].toString() else "-" }
 }
 
-/** "dev.raka.nfile · v0.1.0 · terpasang, signature cocok" */
+/** "dev.raka.nfile · v0.1.0 · installed, signature match" */
 private fun apkInfo(s: AppState, path: String): String? {
     val pm = s.ctx.packageManager
     val flags = PackageManager.GET_SIGNING_CERTIFICATES
     val info = pm.getPackageArchiveInfo(path, flags) ?: return null
     val base = "${info.packageName} · v${info.versionName} (${info.longVersionCode})"
-    val installed = runCatching { pm.getPackageInfo(info.packageName, flags) }.getOrNull() ?: return "$base · belum terpasang"
+    val installed = runCatching { pm.getPackageInfo(info.packageName, flags) }.getOrNull() ?: return "$base · not installed"
     val a = info.signingInfo?.apkContentsSigners?.toSet()
     val b = installed.signingInfo?.apkContentsSigners?.toSet()
-    val sig = if (a != null && a == b) "signature cocok" else "signature BEDA"
-    return "$base · terpasang v${installed.versionName}, $sig"
+    val sig = if (a != null && a == b) "signature matches" else "signature DIFFERS"
+    return "$base · installed v${installed.versionName}, $sig"
 }
 
 // ---------------- Operations ----------------
@@ -409,7 +409,7 @@ fun OpsStrip(s: AppState) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row {
                 Text(op.title + if (ops.size > 1) " (+${ops.size - 1})" else "", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (op.queued) "Antre" else if (op.paused) "Dijeda" else "${(op.fraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                Text(if (op.queued) "Queued" else if (op.paused) "Paused" else "${(op.fraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
             }
             LinearProgressIndicator({ op.fraction }, Modifier.fillMaxWidth().padding(top = 6.dp))
         }
@@ -421,8 +421,8 @@ private fun OpsSheet(onDismiss: () -> Unit) {
     val ops by Ops.status.collectAsStateWithLifecycle()
     LaunchedEffect(ops.isEmpty()) { if (ops.isEmpty()) onDismiss() }
     ModalBottomSheet(onDismiss) {
-        Text("Operasi berjalan", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
-        Text("Tetap jalan di background lewat notifikasi.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Running operations", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
+        Text("Keeps running in the background via a notification.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ops.forEach { OpCard(it) }
         Spacer(Modifier.height(24.dp))
     }
@@ -439,13 +439,13 @@ private fun OpCard(op: OpStatus) {
                 }
                 if (!op.queued && op.pausable) {
                     IconButton(onClick = { Ops.togglePause(op.id) }) {
-                        Icon(if (op.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (op.paused) "Lanjut" else "Jeda")
+                        Icon(if (op.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (op.paused) "Resume" else "Pause")
                     }
                 }
-                IconButton(onClick = { Ops.cancel(op.id) }) { Icon(Icons.Filled.Close, "Batalkan") }
+                IconButton(onClick = { Ops.cancel(op.id) }) { Icon(Icons.Filled.Close, "Cancel") }
             }
             if (op.queued) {
-                Text("Antre · menunggu operasi lain di penyimpanan yang sama", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Queued · waiting for another operation on the same storage", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LinearProgressIndicator({ op.fraction }, Modifier.fillMaxWidth().padding(end = 8.dp, top = 4.dp, bottom = 6.dp))
                 Row(Modifier.padding(end = 8.dp)) {
@@ -453,7 +453,7 @@ private fun OpCard(op: OpStatus) {
                         (if (op.bytes) "${Fmt.size(op.done)} / ${Fmt.size(op.total)}" else "${op.done} / ${op.total}") + " · ${op.current}",
                         Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (op.bytes && !op.paused) Text("${Fmt.size(op.speed)}/dtk", style = MaterialTheme.typography.bodySmall)
+                    if (op.bytes && !op.paused) Text("${Fmt.size(op.speed)}/s", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -465,26 +465,26 @@ private fun ConflictDialog(c: Conflict) {
     var all by remember(c) { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(if (c.merge) "Folder “${c.name}” sudah ada" else "“${c.name}” sudah ada") },
+        title = { Text(if (c.merge) "Folder “${c.name}” already exists" else "“${c.name}” already exists") },
         text = {
             Column {
                 if (c.merge) {
-                    Text("Gabungkan isi folder? File dengan nama sama akan ditanyakan lagi.")
+                    Text("Merge folder contents? Files with the same name will be asked again.")
                 } else {
-                    Text("Tujuan: ${Fmt.size(c.dstSize)} · ${Fmt.dateFull(c.dstModified)}")
-                    Text("Sumber: ${Fmt.size(c.srcSize)} · ${Fmt.dateFull(c.srcModified)}")
+                    Text("Destination: ${Fmt.size(c.dstSize)} · ${Fmt.dateFull(c.dstModified)}")
+                    Text("Source: ${Fmt.size(c.srcSize)} · ${Fmt.dateFull(c.srcModified)}")
                 }
                 Row(Modifier.padding(top = 8.dp).clickable { all = !all }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(all, { all = it })
-                    Text("Terapkan ke semua konflik")
+                    Text("Apply to all conflicts")
                 }
             }
         },
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { c.answer(Resolution.Overwrite, all) }, Modifier.fillMaxWidth()) { Text(if (c.merge) "Gabung" else "Timpa") }
-                OutlinedButton(onClick = { c.answer(Resolution.Rename, all) }, Modifier.fillMaxWidth()) { Text("Ganti nama") }
-                OutlinedButton(onClick = { c.answer(Resolution.Skip, all) }, Modifier.fillMaxWidth()) { Text("Lewati") }
+                FilledTonalButton(onClick = { c.answer(Resolution.Overwrite, all) }, Modifier.fillMaxWidth()) { Text(if (c.merge) "Merge" else "Overwrite") }
+                OutlinedButton(onClick = { c.answer(Resolution.Rename, all) }, Modifier.fillMaxWidth()) { Text("Rename") }
+                OutlinedButton(onClick = { c.answer(Resolution.Skip, all) }, Modifier.fillMaxWidth()) { Text("Skip") }
             }
         },
     )

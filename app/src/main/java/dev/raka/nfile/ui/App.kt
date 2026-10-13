@@ -44,10 +44,10 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private val navItems: List<Triple<Section, String, ImageVector>> = listOf(
-    Triple(Section.Home, "Beranda", Icons.Filled.Home),
-    Triple(Section.Files, "File", Icons.Filled.Folder),
-    Triple(Section.Network, "Jaringan", Icons.Filled.Cloud),
-    Triple(Section.Tools, "Alat", Icons.Filled.Tune),
+    Triple(Section.Home, "Home", Icons.Filled.Home),
+    Triple(Section.Files, "Files", Icons.Filled.Folder),
+    Triple(Section.Network, "Network", Icons.Filled.Cloud),
+    Triple(Section.Tools, "Tools", Icons.Filled.Tune),
 )
 
 @Composable
@@ -135,7 +135,7 @@ private fun StatusBar(s: AppState) {
     if (ops.isNotEmpty()) return OpsStrip(s)
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
         Text(
-            "Tab ganti panel · Ctrl+T tab baru · Ctrl+L path · F2 ganti nama · F5 salin · F6 pindah · F7 baru · Del hapus · Ctrl+C/X/V",
+            "Tab switch pane · Ctrl+T new tab · Ctrl+L path · F2 rename · F5 copy · F6 move · F7 new · Del delete · Ctrl+C/X/V",
             Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis,

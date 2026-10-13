@@ -96,17 +96,17 @@ fun Onboarding(onGrant: () -> Unit) {
         Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Folder, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimary)
         }
-        Text("Selamat datang di nFile", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineMedium)
+        Text("Welcome to nFile", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Satu izin wajib supaya nFile bisa membaca dan mengelola semua file.",
+            "One required permission so nFile can read and manage all your files.",
             Modifier.padding(top = 10.dp, bottom = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider()
-        PermRow(Icons.Filled.PhoneAndroid, "Wajib", "Akses semua file", "Tanpa ini, nFile tidak bisa membuka folder.")
+        PermRow(Icons.Filled.PhoneAndroid, "Required", "All files access", "Without it, nFile cannot open folders.")
         HorizontalDivider()
-        PermRow(Icons.Filled.Notifications, "Diminta nanti", "Notifikasi", "Untuk progress salin dan pindah di background.")
+        PermRow(Icons.Filled.Notifications, "Asked later", "Notifications", "For copy and move progress in the background.")
         Spacer(Modifier.weight(1f))
-        Button(onGrant, Modifier.fillMaxWidth().height(48.dp)) { Text("Beri akses semua file") }
+        Button(onGrant, Modifier.fillMaxWidth().height(48.dp)) { Text("Grant all files access") }
     }
 }
 
@@ -135,16 +135,16 @@ fun HomeScreen(s: AppState, showTopBar: Boolean = true) {
         if (showTopBar) {
             TopAppBar(
                 title = { Text("nFile") },
-                actions = { IconButton(onClick = { s.openSearch() }) { Icon(Icons.Filled.Search, "Cari") } },
+                actions = { IconButton(onClick = { s.openSearch() }) { Icon(Icons.Filled.Search, "Search") } },
             )
         }
         val places = privPlaces(s)
         LazyColumn(Modifier.fillMaxSize()) {
             s.primary?.let { v -> item { StorageCard(s, v) } }
             item { CategoryGrid(s) }
-            item { SectionHeader("Lokasi") }
+            item { SectionHeader("Location") }
             items(s.volumes, key = { it.path }) { v ->
-                PlaceRow(volumeIcon(v), v.label, "${Fmt.size(v.free)} kosong dari ${Fmt.size(v.total)}") { s.openLocation(Location.Dir(v.path)) }
+                PlaceRow(volumeIcon(v), v.label, "${Fmt.size(v.free)} free of ${Fmt.size(v.total)}") { s.openLocation(Location.Dir(v.path)) }
             }
             items(places, key = { "p:${it.path}" }) { p ->
                 PlaceRow(p.icon, p.label, p.subtitle) { s.openLocation(Location.Dir(p.path)) }
@@ -153,7 +153,7 @@ fun HomeScreen(s: AppState, showTopBar: Boolean = true) {
             if (s.bookmarks.isEmpty()) {
                 item {
                     Text(
-                        "Belum ada. Tambah dari menu ⋮ di folder.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        "None yet. Add from the ⋮ menu in a folder.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -181,7 +181,7 @@ private fun StorageCard(s: AppState, v: Volume) {
     val used = v.total - v.free
     val segments = parts?.let { p ->
         val media = p.values.sum()
-        p.map { (c, b) -> Triple(c.label, b, categoryIcons[c]!!.color()) } + Triple("App & lain", (used - media).coerceAtLeast(0), MaterialTheme.colorScheme.outline)
+        p.map { (c, b) -> Triple(c.label, b, categoryIcons[c]!!.color()) } + Triple("Apps & other", (used - media).coerceAtLeast(0), MaterialTheme.colorScheme.outline)
     }
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.clickable { s.openLocation(Location.Dir(v.path)) }.padding(16.dp)) {
@@ -211,7 +211,7 @@ private fun CategoryGrid(s: AppState) {
     val download = s.primary?.path?.let { "$it/Download" }
     val cells: List<Triple<String, ImageVector, Color?>> =
         categoryIcons.map { (c, k) -> Triple(c.label, k.icon, k.color()) } +
-            Triple("Unduhan", Icons.Filled.Download, null) + Triple("Terbaru", Icons.Filled.History, null)
+            Triple("Downloads", Icons.Filled.Download, null) + Triple("Recent", Icons.Filled.History, null)
     val actions: List<() -> Unit> = categoryIcons.keys.map { c -> { s.openLocation(Location.Cat(c)) } } +
         { if (download != null) s.openLocation(Location.Dir(download)) } + { s.openLocation(Location.Cat(Category.Recent)) }
     Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -258,50 +258,50 @@ fun ToolsScreen(s: AppState, showTopBar: Boolean = true) {
         ToolsPage.Menu -> {}
     }
     Column(Modifier.fillMaxSize()) {
-        if (showTopBar) TopAppBar(title = { Text("Alat") })
+        if (showTopBar) TopAppBar(title = { Text("Tools") })
         val version = rememberOpsVersion()
         val trash by produceState<List<TrashBin.Item>?>(null, version, s.volumes) {
             value = withContext(Dispatchers.IO) { TrashBin.list(s.volumes.map { it.path }) }
         }
         ListItem(
-            headlineContent = { Text("Sampah") },
-            supportingContent = { Text(trash?.let { "${it.size} item · ${Fmt.size(it.sumOf { i -> i.size })}" } ?: "…") },
+            headlineContent = { Text("Trash") },
+            supportingContent = { Text(trash?.let { "${it.size} items · ${Fmt.size(it.sumOf { i -> i.size })}" } ?: "…") },
             leadingContent = { Icon(Icons.Filled.Delete, null) },
             modifier = Modifier.clickable { s.tools = ToolsPage.Trash },
         )
         ListItem(
-            headlineContent = { Text("Analisis penyimpanan") },
-            supportingContent = { Text("Folder terbesar, file besar, duplikat, unduhan lama") },
+            headlineContent = { Text("Storage analyzer") },
+            supportingContent = { Text("Largest folders, big files, duplicates, old downloads") },
             leadingContent = { Icon(Icons.Filled.PieChart, null) },
             modifier = Modifier.clickable { s.analyzerStack.clear(); s.tools = ToolsPage.Analyzer },
         )
-        SectionHeader("Akses folder sistem")
+        SectionHeader("System folder access")
         ShizukuRow(s)
         val privVersion by Priv.version.collectAsStateWithLifecycle()
         val root = remember(privVersion) { Priv.rootEnabled }
         ListItem(
             headlineContent = { Text("Root") },
-            supportingContent = { Text("Buka seluruh sistem (/) lewat su. Hanya untuk HP yang sudah di-root.") },
+            supportingContent = { Text("Browse the whole system (/) via su. Only for rooted devices.") },
             leadingContent = { Icon(Icons.Filled.Lock, null) },
             trailingContent = { Switch(root, { s.setRoot(it) }) },
             modifier = Modifier.clickable { s.setRoot(!root) },
         )
-        SectionHeader("Pengaturan")
+        SectionHeader("Settings")
         ListItem(
-            headlineContent = { Text("Tampilkan file tersembunyi") },
-            supportingContent = { Text("File dan folder yang namanya diawali titik") },
+            headlineContent = { Text("Show hidden files") },
+            supportingContent = { Text("Files and folders whose names start with a dot") },
             leadingContent = { Icon(Icons.Filled.Visibility, null) },
             trailingContent = { Switch(s.showHidden, { s.toggleHidden() }) },
             modifier = Modifier.clickable { s.toggleHidden() },
         )
         ListItem(
-            headlineContent = { Text("Versi") },
+            headlineContent = { Text("Version") },
             supportingContent = { Text(s.ctx.packageManager.getPackageInfo(s.ctx.packageName, 0).versionName ?: "") },
             leadingContent = { Icon(Icons.Filled.Info, null) },
         )
         ListItem(
-            headlineContent = { Text("Lisensi open source") },
-            supportingContent = { Text("7-Zip, smbj, JSch, OkHttp, Apache FtpServer, dan lainnya") },
+            headlineContent = { Text("Open source licenses") },
+            supportingContent = { Text("7-Zip, smbj, JSch, OkHttp, Apache FtpServer, and more") },
             leadingContent = { Icon(Icons.Filled.Description, null) },
             modifier = Modifier.clickable { s.showLicenses() },
         )
@@ -316,7 +316,7 @@ fun privPlaces(s: AppState): List<PrivPlace> {
     val version by Priv.version.collectAsStateWithLifecycle()
     val root = s.primary?.path ?: return emptyList()
     return remember(version, root) {
-        val via = Priv.shell?.let { "via ${it.label}" } ?: "Butuh Shizuku atau root"
+        val via = Priv.shell?.let { "via ${it.label}" } ?: "Requires Shizuku or root"
         listOfNotNull(
             PrivPlace(Icons.Filled.Shield, "Android/data", "$root/Android/data", via),
             PrivPlace(Icons.Filled.Shield, "Android/obb", "$root/Android/obb", via),
@@ -334,9 +334,9 @@ private fun ShizukuRow(s: AppState) {
         supportingContent = {
             Text(
                 when {
-                    granted -> "Aktif · Android/data dan Android/obb bisa dibuka"
-                    running -> "Berjalan · ketuk untuk memberi izin ke nFile"
-                    else -> "Tidak berjalan · ketuk untuk membuka Shizuku"
+                    granted -> "Active · Android/data and Android/obb are accessible"
+                    running -> "Running · tap to grant nFile access"
+                    else -> "Not running · tap to open Shizuku"
                 },
             )
         },
@@ -372,25 +372,25 @@ private fun TrashScreen(s: AppState) {
         TopAppBar(
             title = {
                 Column {
-                    Text("Sampah")
-                    items?.let { Text("${it.size} item · ${Fmt.size(it.sumOf { i -> i.size })}", style = MaterialTheme.typography.bodySmall) }
+                    Text("Trash")
+                    items?.let { Text("${it.size} items · ${Fmt.size(it.sumOf { i -> i.size })}", style = MaterialTheme.typography.bodySmall) }
                 }
             },
-            navigationIcon = { IconButton(onClick = { s.tools = ToolsPage.Menu }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
-            actions = { TextButton(onClick = { s.dialog = Dialog.EmptyTrash }, enabled = !items.isNullOrEmpty()) { Text("Kosongkan") } },
+            navigationIcon = { IconButton(onClick = { s.tools = ToolsPage.Menu }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            actions = { TextButton(onClick = { s.dialog = Dialog.EmptyTrash }, enabled = !items.isNullOrEmpty()) { Text("Empty") } },
         )
         Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    "Dihapus permanen setelah ${TrashBin.KEEP_DAYS} hari. File tetap di penyimpanan yang sama, jadi hapus dan pulihkan instan.",
+                    "Permanently deleted after ${TrashBin.KEEP_DAYS} days. Files stay on the same storage, so deleting and restoring is instant.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
         val list = items
         if (list != null && list.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState(Icons.Filled.Delete, "Sampah kosong") }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState(Icons.Filled.Delete, "Trash is empty") }
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(list.orEmpty(), key = { it.root + it.id }) { item ->
@@ -402,12 +402,12 @@ private fun TrashScreen(s: AppState) {
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "dari $from · ${if (item.isDir) "folder" else Fmt.size(item.size)} · sisa ${left.coerceAtLeast(0)} hari",
+                            "from $from · ${if (item.isDir) "folder" else Fmt.size(item.size)} · ${left.coerceAtLeast(0)} days left",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = { Ops.enqueue(s.ctx, Op.Restore(listOf(item))) }) { Icon(Icons.Filled.Restore, "Pulihkan ${item.name}") }
-                    IconButton(onClick = { Ops.enqueue(s.ctx, Op.Purge(listOf(item))) }) { Icon(Icons.Filled.DeleteForever, "Hapus permanen ${item.name}") }
+                    IconButton(onClick = { Ops.enqueue(s.ctx, Op.Restore(listOf(item))) }) { Icon(Icons.Filled.Restore, "Restore ${item.name}") }
+                    IconButton(onClick = { Ops.enqueue(s.ctx, Op.Purge(listOf(item))) }) { Icon(Icons.Filled.DeleteForever, "Delete permanently ${item.name}") }
                 }
             }
         }
@@ -424,8 +424,8 @@ fun Sidebar(s: AppState, modifier: Modifier = Modifier) {
     LazyColumn(modifier.padding(8.dp)) {
         item {
             Text("nFile", Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            SideItem(Icons.Filled.Folder, "Beranda", s.section == Section.Home) { s.section = Section.Home }
-            SideHeader("Lokasi")
+            SideItem(Icons.Filled.Folder, "Home", s.section == Section.Home) { s.section = Section.Home }
+            SideHeader("Location")
         }
         items(s.volumes, key = { it.path }) { v ->
             SideItem(volumeIcon(v), v.label, currentVol == v) { s.openLocation(Location.Dir(v.path)) }
@@ -437,20 +437,20 @@ fun Sidebar(s: AppState, modifier: Modifier = Modifier) {
         items(s.bookmarks, key = { "b:$it" }) { p ->
             SideItem(Icons.Filled.Star, bookmarkLabel(s.volumes, p), dir == p) { s.openLocation(Location.Dir(p)) }
         }
-        item { SideHeader("Server") }
+        item { SideHeader("Servers") }
         items(s.conns, key = { "c:${it.id}" }) { c ->
             val here = s.section == Section.Files && (s.tab.location as? Location.Remote)?.connId == c.id
             SideItem(c.proto.icon(), c.name, here) { s.openConn(c) }
         }
         item {
-            SideHeader("Lainnya")
-            SideItem(Icons.Filled.Cloud, "Jaringan & FTP server", s.section == Section.Network) { s.section = Section.Network }
-            SideItem(Icons.Filled.Search, "Cari (Ctrl+F)", false) { s.openSearch() }
-            SideItem(Icons.Filled.PieChart, "Analisis", s.section == Section.Tools && s.tools == ToolsPage.Analyzer) {
+            SideHeader("More")
+            SideItem(Icons.Filled.Cloud, "Network & FTP server", s.section == Section.Network) { s.section = Section.Network }
+            SideItem(Icons.Filled.Search, "Search (Ctrl+F)", false) { s.openSearch() }
+            SideItem(Icons.Filled.PieChart, "Analyzer", s.section == Section.Tools && s.tools == ToolsPage.Analyzer) {
                 s.section = Section.Tools; s.analyzerStack.clear(); s.tools = ToolsPage.Analyzer
             }
-            SideItem(Icons.Filled.Delete, "Sampah", s.section == Section.Tools && s.tools == ToolsPage.Trash) { s.section = Section.Tools; s.tools = ToolsPage.Trash }
-            SideItem(Icons.Filled.Info, "Alat & pengaturan", s.section == Section.Tools && s.tools == ToolsPage.Menu) { s.section = Section.Tools; s.tools = ToolsPage.Menu }
+            SideItem(Icons.Filled.Delete, "Trash", s.section == Section.Tools && s.tools == ToolsPage.Trash) { s.section = Section.Tools; s.tools = ToolsPage.Trash }
+            SideItem(Icons.Filled.Info, "Tools & settings", s.section == Section.Tools && s.tools == ToolsPage.Menu) { s.section = Section.Tools; s.tools = ToolsPage.Menu }
         }
     }
 }

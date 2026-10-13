@@ -52,7 +52,7 @@ fun freeName(f: File): File {
     }
 }
 
-enum class SortBy(val label: String) { Name("Nama"), Size("Ukuran"), Modified("Diubah"), Type("Tipe") }
+enum class SortBy(val label: String) { Name("Name"), Size("Size"), Modified("Modified"), Type("Type") }
 
 data class Sort(val by: SortBy = SortBy.Name, val desc: Boolean = false)
 
@@ -106,7 +106,7 @@ object Volumes {
         ctx.getSystemService(StorageManager::class.java).storageVolumes.mapNotNull { v ->
             val dir = v.directory ?: return@mapNotNull null
             if (v.state != Environment.MEDIA_MOUNTED) return@mapNotNull null
-            Volume(dir.path, if (v.isPrimary) "Penyimpanan internal" else v.getDescription(ctx), v.isPrimary, v.isRemovable)
+            Volume(dir.path, if (v.isPrimary) "Internal storage" else v.getDescription(ctx), v.isPrimary, v.isRemovable)
         }
 
     fun of(volumes: List<Volume>, path: String): Volume? =

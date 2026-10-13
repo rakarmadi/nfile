@@ -52,11 +52,11 @@ object Analyzer {
     fun start(scope: CoroutineScope, root: String, downloads: String) {
         job?.cancel()
         job = scope.launch(Dispatchers.IO) {
-            _state.value = State.Scanning("Memindai", 0)
+            _state.value = State.Scanning("Scanning", 0)
             _state.value = try {
                 State.Done(scan(root, downloads) { phase, n -> _state.value = State.Scanning(phase, n) })
             } catch (e: IOException) {
-                State.Failed(e.message ?: "Gagal memindai")
+                State.Failed(e.message ?: "Scan failed")
             }
         }
     }
@@ -96,7 +96,7 @@ object Analyzer {
                 stack[stack.lastIndex] += size
                 if (++count % 2000 == 0) {
                     ctx.ensureActive()
-                    progress("Memindai", count)
+                    progress("Scanning", count)
                 }
                 val p = file.toString()
                 if (p.startsWith(trash)) return FileVisitResult.CONTINUE
@@ -119,7 +119,7 @@ object Analyzer {
                 return FileVisitResult.CONTINUE
             }
         })
-        val dupes = duplicates(bySize.values.filter { it.size > 1 }, ctx) { n -> progress("Mencari duplikat", n) }
+        val dupes = duplicates(bySize.values.filter { it.size > 1 }, ctx) { n -> progress("Finding duplicates", n) }
         return Result(
             root, now, count, sizes,
             large.sortedByDescending { it.size }, old.sortedByDescending { it.size }, dupes,

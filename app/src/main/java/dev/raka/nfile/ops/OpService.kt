@@ -25,7 +25,7 @@ class OpService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Operasi file", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "File operations", NotificationManager.IMPORTANCE_LOW))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,18 +69,18 @@ class OpService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentTitle(s?.title ?: "Operasi file")
+            .setContentTitle(s?.title ?: "File operations")
         if (s == null) return b.build()
         val text = when {
-            conflict != null -> "Butuh keputusan: ${conflict.name} sudah ada"
-            s.queued -> "Antre"
-            s.paused -> "Dijeda"
-            s.bytes -> "${Fmt.size(s.done)} / ${Fmt.size(s.total)} · ${Fmt.size(s.speed)}/dtk"
+            conflict != null -> "Needs a decision: ${conflict.name} already exists"
+            s.queued -> "Queued"
+            s.paused -> "Paused"
+            s.bytes -> "${Fmt.size(s.done)} / ${Fmt.size(s.total)} · ${Fmt.size(s.speed)}/s"
             else -> "${s.done} / ${s.total} · ${s.current}"
         }
         b.setContentText(text).setProgress(1000, (s.fraction * 1000).toInt(), s.total <= 0)
-        if (s.pausable) b.addAction(Notification.Action.Builder(null, if (s.paused) "Lanjut" else "Jeda", action(ACTION_PAUSE, s.id)).build())
-        return b.addAction(Notification.Action.Builder(null, "Batal", action(ACTION_CANCEL, s.id)).build()).build()
+        if (s.pausable) b.addAction(Notification.Action.Builder(null, if (s.paused) "Resume" else "Pause", action(ACTION_PAUSE, s.id)).build())
+        return b.addAction(Notification.Action.Builder(null, "Cancel", action(ACTION_CANCEL, s.id)).build()).build()
     }
 
     private fun action(name: String, id: Long) = PendingIntent.getService(

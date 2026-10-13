@@ -44,12 +44,12 @@ class FtpServerService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "FTP server", NotificationManager.IMPORTANCE_LOW))
         val root = intent?.getStringExtra(EXTRA_ROOT) ?: return START_NOT_STICKY.also { stopSelf() }
-        startForeground(NOTIF_ID, notification("Memulai…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        startForeground(NOTIF_ID, notification("Starting…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         if (server == null) {
             val r = runCatching { start(root) }
             r.onFailure {
                 _state.value = null
-                error.value = it.message ?: "Gagal memulai server"
+                error.value = it.message ?: "Failed to start server"
                 stopSelf()
             }
         }
@@ -79,7 +79,7 @@ class FtpServerService : Service() {
         s.start()
         server = s
         error.value = null
-        _state.value = Running("ftp://${ipv4() ?: "IP-HP"}:$PORT", USER, password)
+        _state.value = Running("ftp://${ipv4() ?: "phone-ip"}:$PORT", USER, password)
     }
 
     private fun ipv4(): String? {
@@ -93,7 +93,7 @@ class FtpServerService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, FtpServerService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_ops)
-            .setContentTitle("FTP server aktif")
+            .setContentTitle("FTP server active")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

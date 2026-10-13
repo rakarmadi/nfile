@@ -123,10 +123,10 @@ private fun ViewerBar(s: AppState, path: String, subtitle: String, extra: @Compo
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         },
-        navigationIcon = { IconButton(onClick = { s.viewer = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tutup") } },
+        navigationIcon = { IconButton(onClick = { s.viewer = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close") } },
         actions = {
             extra()
-            IconButton(onClick = { Intents.view(s.activity, path, chooser = true) }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Buka dengan") }
+            IconButton(onClick = { Intents.view(s.activity, path, chooser = true) }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open with") }
         },
     )
 }
@@ -153,7 +153,7 @@ private fun ImageViewer(s: AppState, v: Viewer.Image) {
                 Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).safeDrawingPadding().padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { s.viewer = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tutup", tint = Color.White) }
+                IconButton(onClick = { s.viewer = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close", tint = Color.White) }
                 Column(Modifier.weight(1f)) {
                     Text(path.substringAfterLast('/'), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
@@ -161,14 +161,14 @@ private fun ImageViewer(s: AppState, v: Viewer.Image) {
                         color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                IconButton(onClick = { Intents.share(s.activity, listOfNotNull(e)) }) { Icon(Icons.Filled.Share, "Bagikan", tint = Color.White) }
-                IconButton(onClick = { e?.let { s.dialog = Dialog.Props(it) } }) { Icon(Icons.Filled.Info, "Properti", tint = Color.White) }
-                IconButton(onClick = { s.reveal(path) }) { Icon(Icons.Filled.Folder, "Buka folder", tint = Color.White) }
+                IconButton(onClick = { Intents.share(s.activity, listOfNotNull(e)) }) { Icon(Icons.Filled.Share, "Share", tint = Color.White) }
+                IconButton(onClick = { e?.let { s.dialog = Dialog.Props(it) } }) { Icon(Icons.Filled.Info, "Properties", tint = Color.White) }
+                IconButton(onClick = { s.reveal(path) }) { Icon(Icons.Filled.Folder, "Show in folder", tint = Color.White) }
                 IconButton(onClick = {
                     s.trash(listOf(path))
                     val rest = v.paths - path
                     s.viewer = if (rest.isEmpty()) null else Viewer.Image(rest, pager.currentPage.coerceAtMost(rest.lastIndex))
-                }) { Icon(Icons.Filled.Delete, "Hapus", tint = Color.White) }
+                }) { Icon(Icons.Filled.Delete, "Delete", tint = Color.White) }
             }
         }
     }
@@ -220,7 +220,7 @@ private fun ZoomableImage(path: String, onZoom: (Boolean) -> Unit, onTap: () -> 
                     contentScale = ContentScale.Fit,
                 )
             }.onFailure {
-                Text("Tidak bisa ditampilkan: ${it.message}", color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+                Text("Cannot display: ${it.message}", color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
             }
         }
     }
@@ -303,13 +303,13 @@ private fun TextViewer(s: AppState, v: Viewer.Text) {
     if (editing) return TextEditor(s, file) { saved -> editing = false; if (saved) version++ }
     if (binary) {
         Column(Modifier.fillMaxSize()) {
-            ViewerBar(s, v.path, "${Fmt.size(size)} · biner")
-            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text("File biner, bukan teks.", textAlign = TextAlign.Center) }
+            ViewerBar(s, v.path, "${Fmt.size(size)} · binary")
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text("Binary file, not text.", textAlign = TextAlign.Center) }
         }
         return
     }
     Column(Modifier.fillMaxSize()) {
-        ViewerBar(s, v.path, "${Fmt.size(size)} · ${Fmt.count(lines)} baris · UTF-8 · ${if (crlf) "CRLF" else "LF"}") {
+        ViewerBar(s, v.path, "${Fmt.size(size)} · ${Fmt.count(lines)} lines · UTF-8 · ${if (crlf) "CRLF" else "LF"}") {
             if (v.editable && size <= EDIT_MAX) IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, "Edit") }
         }
         if (!done) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -383,7 +383,7 @@ private fun TextEditor(s: AppState, file: File, onClose: (saved: Boolean) -> Uni
     Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
             title = { Text(file.name + if (dirty) " •" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = { if (dirty) confirm = true else onClose(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Selesai edit") } },
+            navigationIcon = { IconButton(onClick = { if (dirty) confirm = true else onClose(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Finish editing") } },
             actions = {
                 IconButton(enabled = dirty, onClick = {
                     scope.launch {
@@ -391,12 +391,12 @@ private fun TextEditor(s: AppState, file: File, onClose: (saved: Boolean) -> Uni
                             runCatching {
                                 val tmp = File(file.parentFile, ".${file.name}.nfile-tmp")
                                 tmp.writeText(text)
-                                if (!tmp.renameTo(file)) { tmp.delete(); error("Gagal menyimpan") }
+                                if (!tmp.renameTo(file)) { tmp.delete(); error("Failed to save") }
                             }
                         }
-                        r.onSuccess { onClose(true) }.onFailure { s.snackbar.showSnackbar(it.message ?: "Gagal menyimpan") }
+                        r.onSuccess { onClose(true) }.onFailure { s.snackbar.showSnackbar(it.message ?: "Failed to save") }
                     }
-                }) { Icon(Icons.Filled.Check, "Simpan") }
+                }) { Icon(Icons.Filled.Check, "Save") }
             },
         )
         if (original == null) {
@@ -413,9 +413,9 @@ private fun TextEditor(s: AppState, file: File, onClose: (saved: Boolean) -> Uni
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Buang perubahan?") },
-            confirmButton = { TextButton(onClick = { confirm = false; onClose(false) }) { Text("Buang", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Lanjut edit") } },
+            title = { Text("Discard changes?") },
+            confirmButton = { TextButton(onClick = { confirm = false; onClose(false) }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep editing") } },
         )
     }
 }
@@ -462,7 +462,7 @@ private fun PdfViewer(s: AppState, v: Viewer.Pdf) {
     }
     var zoom by remember { mutableFloatStateOf(1f) }
     Column(Modifier.fillMaxSize()) {
-        ViewerBar(s, v.path, doc?.getOrNull()?.let { "${it.ratios.size} halaman · ${(zoom * 100).toInt()}%" } ?: "PDF")
+        ViewerBar(s, v.path, doc?.getOrNull()?.let { "${it.ratios.size} pages · ${(zoom * 100).toInt()}%" } ?: "PDF")
         when (val r = doc) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             else -> r.onSuccess { d ->
@@ -483,7 +483,7 @@ private fun PdfViewer(s: AppState, v: Viewer.Pdf) {
                             items(d.ratios.size) { i ->
                                 val bmp by produceState<ImageBitmap?>(null, i, renderPx) { value = d.render(i, renderPx).asImageBitmap() }
                                 Box(Modifier.fillMaxWidth().aspectRatio(1f / d.ratios[i]).background(Color.White)) {
-                                    bmp?.let { Image(it, "Halaman ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                                    bmp?.let { Image(it, "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                                 }
                             }
                         }
@@ -492,10 +492,10 @@ private fun PdfViewer(s: AppState, v: Viewer.Pdf) {
             }.onFailure {
                 Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (it is SecurityException) "PDF ini ber-password." else "Tidak bisa dibuka: ${it.message}",
+                        if (it is SecurityException) "This PDF is password-protected." else "Cannot open: ${it.message}",
                         textAlign = TextAlign.Center,
                     )
-                    Button(onClick = { Intents.view(s.activity, v.path, chooser = true) }, Modifier.padding(top = 16.dp)) { Text("Buka dengan app lain") }
+                    Button(onClick = { Intents.view(s.activity, v.path, chooser = true) }, Modifier.padding(top = 16.dp)) { Text("Open with another app") }
                 }
             }
         }

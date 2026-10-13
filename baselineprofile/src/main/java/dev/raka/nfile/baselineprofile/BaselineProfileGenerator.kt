@@ -22,8 +22,8 @@ class BaselineProfileGenerator {
         device.executeShellCommand("pm grant $packageName android.permission.POST_NOTIFICATIONS")
         pressHome()
         startActivityAndWait()
-        device.wait(Until.hasObject(By.text("Lokasi")), 5_000)
-        device.findObject(By.text("Penyimpanan internal"))?.click()
+        device.wait(Until.hasObject(By.text("Location")), 5_000)
+        device.findObject(By.text("Internal storage"))?.click()
         device.wait(Until.hasObject(By.text("Android")), 5_000)
         device.findObject(By.scrollable(true))?.let { list ->
             list.fling(Direction.DOWN)
@@ -32,7 +32,7 @@ class BaselineProfileGenerator {
         device.findObject(By.text("Download"))?.click()
         device.waitForIdle()
         device.pressBack()
-        device.findObject(By.text("Beranda"))?.click()
+        device.findObject(By.text("Home"))?.click()
         device.waitForIdle()
     }
 }

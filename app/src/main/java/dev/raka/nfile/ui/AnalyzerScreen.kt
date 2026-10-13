@@ -75,25 +75,25 @@ fun AnalyzerScreen(s: AppState) {
                 Column {
                     Text(
                         when (view) {
-                            null -> "Analisis penyimpanan"
+                            null -> "Storage analyzer"
                             is AnalyzerView.Folder -> view.path.substringAfterLast('/')
-                            AnalyzerView.Dupes -> "Duplikat"
-                            AnalyzerView.Large -> "File besar"
-                            AnalyzerView.Old -> "Unduhan lama"
+                            AnalyzerView.Dupes -> "Duplicates"
+                            AnalyzerView.Large -> "Large files"
+                            AnalyzerView.Old -> "Old downloads"
                         },
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (view == null && done != null) {
-                        Text("Dipindai ${Fmt.date(done.at)} · ${Fmt.count(done.files)} file", style = MaterialTheme.typography.bodySmall)
+                        Text("Scanned ${Fmt.date(done.at)} · ${Fmt.count(done.files)} files", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
-            navigationIcon = { IconButton(onClick = { s.onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
+            navigationIcon = { IconButton(onClick = { s.onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
                 if (view is AnalyzerView.Folder) {
-                    IconButton(onClick = { s.openLocation(Location.Dir(view.path)) }) { Icon(Icons.Filled.FolderOpen, "Buka di File") }
+                    IconButton(onClick = { s.openLocation(Location.Dir(view.path)) }) { Icon(Icons.Filled.FolderOpen, "Open in Files") }
                 }
-                if (view == null && state !is Analyzer.State.Scanning) IconButton(onClick = start) { Icon(Icons.Filled.Refresh, "Pindai ulang") }
+                if (view == null && state !is Analyzer.State.Scanning) IconButton(onClick = start) { Icon(Icons.Filled.Refresh, "Rescan") }
             },
         )
         when (val st = state) {
@@ -102,7 +102,7 @@ fun AnalyzerScreen(s: AppState) {
                     CircularProgressIndicator()
                     val sc = st as? Analyzer.State.Scanning
                     Text(
-                        if (sc == null) "Memulai…" else "${sc.phase}… ${Fmt.count(sc.count)}",
+                        if (sc == null) "Starting…" else "${sc.phase}… ${Fmt.count(sc.count)}",
                         Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -110,7 +110,7 @@ fun AnalyzerScreen(s: AppState) {
             is Analyzer.State.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(st.message)
-                    Button(onClick = start, Modifier.padding(top = 12.dp)) { Text("Coba lagi") }
+                    Button(onClick = start, Modifier.padding(top = 12.dp)) { Text("Try again") }
                 }
             }
             is Analyzer.State.Done -> when (view) {
@@ -131,17 +131,17 @@ private fun Overview(s: AppState, r: Analyzer.Result) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard(Fmt.size(r.dupes.sumOf { it.wasted }), "Duplikat · ${r.dupes.sumOf { it.paths.size }} file", Modifier.weight(1f)) {
+                StatCard(Fmt.size(r.dupes.sumOf { it.wasted }), "Duplicates · ${r.dupes.sumOf { it.paths.size }} files", Modifier.weight(1f)) {
                     s.analyzerStack += AnalyzerView.Dupes
                 }
-                StatCard(Fmt.size(r.large.sumOf { it.size }), "File ≥ ${Fmt.size(Analyzer.LARGE)} · ${r.large.size}", Modifier.weight(1f)) {
+                StatCard(Fmt.size(r.large.sumOf { it.size }), "Files ≥ ${Fmt.size(Analyzer.LARGE)} · ${r.large.size}", Modifier.weight(1f)) {
                     s.analyzerStack += AnalyzerView.Large
                 }
-                StatCard(Fmt.size(r.oldDownloads.sumOf { it.size }), "Unduhan > ${Analyzer.OLD_DAYS} hari", Modifier.weight(1f)) {
+                StatCard(Fmt.size(r.oldDownloads.sumOf { it.size }), "Downloads > ${Analyzer.OLD_DAYS} days", Modifier.weight(1f)) {
                     s.analyzerStack += AnalyzerView.Old
                 }
             }
-            SectionHeader("Folder terbesar")
+            SectionHeader("Largest folders")
         }
         items(folders, key = { it.first }) { (path, size) ->
             SizeRow(path.substringAfterLast('/'), size, max, kindOf(Entry(path, "", true, 0, 0))) { s.analyzerStack += AnalyzerView.Folder(path) }
@@ -211,11 +211,11 @@ private fun Dupes(s: AppState, r: Analyzer.Result) {
     var picked by remember(r) { mutableStateOf(r.dupes.flatMap { it.paths.drop(1) }.toSet()) }
     val sizes = remember(r) { r.dupes.flatMap { g -> g.paths.map { it to g.size } }.toMap() }
     Column(Modifier.fillMaxSize()) {
-        if (r.dupes.isEmpty()) return Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState(Icons.Filled.CheckCircle, "Tidak ada duplikat") }
+        if (r.dupes.isEmpty()) return Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState(Icons.Filled.CheckCircle, "No duplicates") }
         LazyColumn(Modifier.weight(1f)) {
             r.dupes.forEachIndexed { gi, g ->
                 item(key = "g$gi") {
-                    SectionHeader("${g.paths.size} × ${Fmt.size(g.size)} · ${Fmt.size(g.wasted)} terbuang")
+                    SectionHeader("${g.paths.size} × ${Fmt.size(g.size)} · ${Fmt.size(g.wasted)} wasted")
                 }
                 items(g.paths, key = { "g$gi:$it" }) { p ->
                     PickRow(s, p, g.size, p in picked) { picked = if (p in picked) picked - p else picked + p }
@@ -229,7 +229,7 @@ private fun Dupes(s: AppState, r: Analyzer.Result) {
 @Composable
 private fun Pickable(s: AppState, files: List<Entry>, initial: Set<String>) {
     var picked by remember(files) { mutableStateOf(initial) }
-    if (files.isEmpty()) return Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState(Icons.Filled.CheckCircle, "Tidak ada") }
+    if (files.isEmpty()) return Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState(Icons.Filled.CheckCircle, "Nothing found") }
     val sizes = remember(files) { files.associate { it.path to it.size } }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f)) {
@@ -254,7 +254,7 @@ private fun PickRow(s: AppState, path: String, size: Long, checked: Boolean, onT
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = { s.reveal(path) }) { Icon(Icons.Filled.FolderOpen, "Buka folder ${e.name}") }
+        IconButton(onClick = { s.reveal(path) }) { Icon(Icons.Filled.FolderOpen, "Show containing folder of ${e.name}") }
     }
 }
 
@@ -262,14 +262,14 @@ private fun PickRow(s: AppState, path: String, size: Long, checked: Boolean, onT
 private fun TrashBar(s: AppState, picked: Set<String>, bytes: Long, onDone: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${picked.size} dipilih · ${Fmt.size(bytes)}", Modifier.weight(1f))
+            Text("${picked.size} selected · ${Fmt.size(bytes)}", Modifier.weight(1f))
             Button(onClick = {
                 s.trash(picked.toList())
                 Analyzer.forget(picked)
                 onDone()
             }, enabled = picked.isNotEmpty()) {
                 Icon(Icons.Filled.Delete, null)
-                Text(" Pindah ke Sampah")
+                Text(" Move to Trash")
             }
         }
     }

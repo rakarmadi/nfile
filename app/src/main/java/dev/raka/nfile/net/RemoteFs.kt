@@ -82,14 +82,14 @@ object LocalStore : RemoteFs {
     override fun read(path: String): InputStream = FileInputStream(path)
     override fun write(path: String, size: Long, body: (OutputStream) -> Unit) = FileOutputStream(path).use(body)
     override fun mkdir(path: String) {
-        if (!File(path).mkdir()) throw IOException("Gagal membuat folder")
+        if (!File(path).mkdir()) throw IOException("Failed to create folder")
     }
     override fun deleteFile(path: String) {
-        if (!File(path).delete()) throw IOException("Gagal menghapus")
+        if (!File(path).delete()) throw IOException("Failed to delete")
     }
     override fun deleteDir(path: String) = deleteFile(path)
     override fun rename(from: String, to: String) {
-        if (!File(from).renameTo(File(to))) throw IOException("Gagal ganti nama")
+        if (!File(from).renameTo(File(to))) throw IOException("Rename failed")
     }
     override fun close() {}
 }
@@ -118,8 +118,8 @@ class SmbFs(c: Conn) : RemoteFs {
         val (domain, user) = if ('\\' in c.user) c.user.substringBefore('\\') to c.user.substringAfter('\\') else "" to c.user
         val auth = if (user.isEmpty()) AuthenticationContext.anonymous() else AuthenticationContext(user, c.password.toCharArray(), domain)
         val name = c.root.trim('/')
-        if (name.isEmpty()) throw IOException("Isi nama share, mis. “media”")
-        connection.authenticate(auth).connectShare(name) as? DiskShare ?: throw IOException("“$name” bukan share folder")
+        if (name.isEmpty()) throw IOException("Enter a share name, e.g. “media”")
+        connection.authenticate(auth).connectShare(name) as? DiskShare ?: throw IOException("“$name” is not a folder share")
     }
     override val home = "/"
 
@@ -241,8 +241,8 @@ class FtpFs(c: Conn, tls: Boolean) : RemoteFs {
             ftp.controlEncoding = "UTF-8"
             ftp.connectTimeout = 15_000
             ftp.connect(c.host, c.port)
-            if (!FTPReply.isPositiveCompletion(ftp.replyCode)) fail("Server menolak koneksi")
-            if (!ftp.login(c.user.ifEmpty { "anonymous" }, c.password.ifEmpty { if (c.user.isEmpty()) "nfile@" else "" })) fail("Login ditolak")
+            if (!FTPReply.isPositiveCompletion(ftp.replyCode)) fail("Server refused the connection")
+            if (!ftp.login(c.user.ifEmpty { "anonymous" }, c.password.ifEmpty { if (c.user.isEmpty()) "nfile@" else "" })) fail("Login rejected")
             if (ftp is FTPSClient) {
                 ftp.execPBSZ(0)
                 ftp.execPROT("P")
@@ -265,7 +265,7 @@ class FtpFs(c: Conn, tls: Boolean) : RemoteFs {
 
     @Synchronized override fun list(dir: String) = io {
         val files = if (mlsd) ftp.mlistDir(dir) else ftp.listFiles(dir)
-        if (files == null) fail("Gagal membaca folder")
+        if (files == null) fail("Failed to read folder")
         files.filter { it != null && it.name != "." && it.name != ".." }.map { entry(dir, it) }
     }
 
@@ -275,20 +275,20 @@ class FtpFs(c: Conn, tls: Boolean) : RemoteFs {
     }.getOrNull()
 
     @Synchronized override fun read(path: String): InputStream = io {
-        val s = ftp.retrieveFileStream(path) ?: fail("Gagal membuka")
+        val s = ftp.retrieveFileStream(path) ?: fail("Failed to open")
         ClosingStream(s) { ftp.completePendingCommand() }
     }
 
     @Synchronized override fun write(path: String, size: Long, body: (OutputStream) -> Unit) = io {
-        val out = ftp.storeFileStream(path) ?: fail("Gagal menulis")
+        val out = ftp.storeFileStream(path) ?: fail("Failed to write")
         out.use(body)
-        ok(ftp.completePendingCommand(), "Upload gagal")
+        ok(ftp.completePendingCommand(), "Upload failed")
     }
 
-    @Synchronized override fun mkdir(path: String) = io { ok(ftp.makeDirectory(path), "Gagal membuat folder") }
-    @Synchronized override fun deleteFile(path: String) = io { ok(ftp.deleteFile(path), "Gagal menghapus") }
-    @Synchronized override fun deleteDir(path: String) = io { ok(ftp.removeDirectory(path), "Gagal menghapus folder") }
-    @Synchronized override fun rename(from: String, to: String) = io { ok(ftp.rename(from, to), "Gagal ganti nama") }
+    @Synchronized override fun mkdir(path: String) = io { ok(ftp.makeDirectory(path), "Failed to create folder") }
+    @Synchronized override fun deleteFile(path: String) = io { ok(ftp.deleteFile(path), "Failed to delete") }
+    @Synchronized override fun deleteDir(path: String) = io { ok(ftp.removeDirectory(path), "Failed to delete folder") }
+    @Synchronized override fun rename(from: String, to: String) = io { ok(ftp.rename(from, to), "Rename failed") }
 
     override fun close() {
         runCatching { ftp.logout() }
@@ -307,7 +307,7 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
 
     init {
         // Plain HTTP is the user's explicit choice (LAN NAS boxes); the form warns about it.
-        if (propfind("/", 0).isEmpty()) throw IOException("Folder WebDAV tidak ditemukan")
+        if (propfind("/", 0).isEmpty()) throw IOException("WebDAV folder not found")
     }
 
     private fun url(path: String) = base.newBuilder().apply {
@@ -323,9 +323,9 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
             r.close()
             throw IOException(
                 when (r.code) {
-                    401 -> "Login ditolak"
-                    403 -> "Akses ditolak"
-                    404 -> "Tidak ditemukan"
+                    401 -> "Login rejected"
+                    403 -> "Access denied"
+                    404 -> "Not found"
                     else -> "HTTP ${r.code}"
                 },
             )

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1-beta — 2026-10-13
+
+- English app UI. The whole interface (Home, Files, Network, Tools, dialogs, notifications) is now in English.
+- Bug-fix release otherwise; no behavior changes. Same feature set as 0.1.0-beta.
+
 ## 0.1.0-beta — 2026-10-13
 
 First beta release. Sideload distribution, arm64 only, optimized for Galaxy S26. Requires Android 11+.
@@ -22,7 +27,6 @@ First beta release. Sideload distribution, arm64 only, optimized for Galaxy S26.
 - Cloud storage (Google Drive, OneDrive, Dropbox): planned for the next stage.
 - Video streaming from servers: files are downloaded before opening.
 - SFTP private-key login.
-- English app UI: the app currently uses Indonesian.
 
 ### Not yet tested on physical devices
 
@@ -30,4 +34,4 @@ Root, FTPS, WebDAV over HTTPS, mDNS discovery, and DeX context menus and drag-an
 
 ### Installation
 
-Download `nfile-0.1.0-beta.apk`, allow installation from this source, then grant "All files access" ("Akses semua file") on first launch. Updates signed with the same key can be installed over this version. GitHub Releases can be tracked through Obtainium.
+Download the APK, allow installation from this source, then grant "All files access" on first launch. Updates signed with the same key can be installed over this version. GitHub Releases can be tracked through Obtainium.

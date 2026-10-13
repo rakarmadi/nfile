@@ -158,7 +158,7 @@ fun EntryIcon(e: Entry, selected: Boolean, size: Dp, local: Boolean = true, onTo
     val color = kind.color()
     // Server files: type icon only; thumbnails would download every image.
     val thumb = if (local) rememberThumb(e, 160) else null
-    val touch = if (onToggle != null) Modifier.clip(CircleShape).clickable(role = Role.Checkbox, onClickLabel = if (selected) "Batal pilih" else "Pilih", onClick = onToggle) else Modifier
+    val touch = if (onToggle != null) Modifier.clip(CircleShape).clickable(role = Role.Checkbox, onClickLabel = if (selected) "Deselect" else "Select", onClick = onToggle) else Modifier
     Box(touch.size(size + 6.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(color.copy(alpha = 0.15f)),
