@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nFile — Mockup v0.1</title>
+<style>
+/* Tokens. Real app uses Material You dynamic color from wallpaper; this blue is the fallback seed. */
+:root {
+  --bg:#f8fafc; --surface:#ffffff; --surface2:#eef2f9; --surface3:#e2e8f3;
+  --fg:#0f172a; --muted:#475569; --border:#d5deec;
+  --primary:#2563eb; --on-primary:#fff; --primary-c:#dbe6fe; --on-primary-c:#1e3a8a;
+  --danger:#dc2626; --ok:#15803d; --warn:#b45309;
+  --t-folder:#2563eb; --t-img:#15803d; --t-vid:#dc2626; --t-aud:#7c3aed;
+  --t-doc:#0369a1; --t-zip:#b45309; --t-apk:#0f766e; --t-code:#475569;
+  --scrim:rgba(15,23,42,.45);
+  --page:#e7ecf3; --frame:#1b1d22;
+}
+[data-theme=dark] {
+  --bg:#0f1218; --surface:#171b23; --surface2:#1e232d; --surface3:#29303c;
+  --fg:#e6e9ef; --muted:#a3adbd; --border:#2e3542;
+  --primary:#a8c4ff; --on-primary:#0b2a66; --primary-c:#1e3a78; --on-primary-c:#dbe6fe;
+  --danger:#ff8a80; --ok:#7bd88f; --warn:#f6b04f;
+  --t-folder:#a8c4ff; --t-img:#7bd88f; --t-vid:#ff8a80; --t-aud:#c4a8ff;
+  --t-doc:#7cc4f2; --t-zip:#f6b04f; --t-apk:#5fd4c4; --t-code:#a3adbd;
+  --scrim:rgba(0,0,0,.6);
+  --page:#07090c; --frame:#2a2d33;
+}
+* { box-sizing:border-box; margin:0; padding:0 }
+body { font:14px/1.45 system-ui,"Roboto","Segoe UI",sans-serif; background:var(--page); color:var(--fg); padding:32px 24px 64px }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer }
+button:focus-visible { outline:2px solid var(--primary); outline-offset:2px }
+@media (prefers-reduced-motion:reduce) { * { transition:none !important } }
+
+/* Page chrome */
+.top { max-width:1240px; margin:0 auto 28px; display:flex; gap:24px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap }
+.top h1 { font-size:26px; letter-spacing:-.01em }
+.top p { color:var(--muted); max-width:720px; margin-top:6px }
+.top .open { margin-top:12px; color:var(--muted) }
+.top .open li { margin-left:18px }
+.toggle { padding:10px 18px; border-radius:999px; background:var(--primary); color:var(--on-primary); font-weight:600 }
+.gallery { max-width:1240px; margin:0 auto; display:flex; flex-wrap:wrap; gap:40px 32px; justify-content:center }
+figure { width:384px }
+figcaption { margin-top:14px; font-size:13px; color:var(--muted) }
+figcaption b { display:block; color:var(--fg); font-size:15px; margin-bottom:4px }
+figcaption li { margin-left:16px }
+
+/* Phone frame: ~ Galaxy S26 6.2" at 393dp width, scaled */
+.phone { width:384px; height:832px; border-radius:44px; border:10px solid var(--frame); background:var(--bg);
+  position:relative; overflow:hidden; display:flex; flex-direction:column }
+.status { height:34px; flex:none; padding:0 26px; display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; position:relative }
+.status::after { content:""; position:absolute; left:50%; top:10px; width:12px; height:12px; margin-left:-6px; border-radius:50%; background:var(--frame) }
+.gesture { height:22px; flex:none; display:grid; place-items:center }
+.gesture::after { content:""; width:110px; height:4px; border-radius:2px; background:var(--fg); opacity:.55 }
+.body { flex:1; overflow:hidden; display:flex; flex-direction:column; position:relative }
+.scroll { flex:1; overflow:hidden }
+
+.i { width:24px; height:24px; fill:currentColor; flex:none }
+.i.sm { width:18px; height:18px }
+.ib { width:48px; height:48px; border-radius:50%; display:grid; place-items:center; flex:none; transition:background .15s }
+.ib:hover { background:var(--surface3) }
+
+.appbar { height:60px; flex:none; display:flex; align-items:center; padding:0 4px 0 8px; gap:2px }
+.appbar h2 { font-size:22px; font-weight:500; flex:1; padding-left:8px }
+.appbar .title { flex:1; min-width:0; padding-left:4px }
+.appbar .title b { display:block; font-size:18px; font-weight:500 }
+.appbar .title small { color:var(--muted); font-size:12px }
+.appbar.ctx { background:var(--primary-c); color:var(--on-primary-c) }
+
+.crumbs { display:flex; align-items:center; gap:2px; padding:0 12px 6px; font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden }
+.crumbs span { padding:6px 8px; border-radius:8px }
+.crumbs span:last-child { color:var(--fg); font-weight:600; background:var(--surface2) }
+.crumbs .i { width:16px; height:16px; opacity:.7 }
+
+.tabs { display:flex; gap:6px; padding:4px 12px 8px; overflow:hidden }
+.tab { display:flex; align-items:center; gap:6px; padding:6px 8px 6px 12px; border-radius:10px; background:var(--surface2); font-size:13px; white-space:nowrap }
+.tab.on { background:var(--primary-c); color:var(--on-primary-c); font-weight:600 }
+.tab .i { width:16px; height:16px; opacity:.75 }
+
+.bar { display:flex; align-items:center; gap:8px; padding:4px 8px 4px 16px; font-size:13px; color:var(--muted); border-bottom:1px solid var(--border) }
+.bar .grow { flex:1 }
+.bar .chip { color:var(--fg) }
+
+.row { display:flex; align-items:center; gap:14px; padding:8px 4px 8px 16px; min-height:64px; position:relative }
+.row.sel { background:var(--primary-c) }
+.row .txt { flex:1; min-width:0 }
+.row .name { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.row .meta { font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.row .meta mark, .name mark { background:none; color:var(--primary); font-weight:700 }
+.ic { --c:var(--t-folder); width:42px; height:42px; border-radius:12px; display:grid; place-items:center; flex:none;
+  color:var(--c); background:color-mix(in srgb, var(--c) 15%, transparent); position:relative }
+.ic.img{--c:var(--t-img)} .ic.vid{--c:var(--t-vid)} .ic.aud{--c:var(--t-aud)} .ic.doc{--c:var(--t-doc)}
+.ic.zip{--c:var(--t-zip)} .ic.apk{--c:var(--t-apk)} .ic.code{--c:var(--t-code)} .ic.danger{--c:var(--danger)} .ic.ok{--c:var(--ok)}
+.thumb { width:42px; height:42px; border-radius:10px; flex:none; position:relative; overflow:hidden }
+.thumb.a { background:linear-gradient(135deg,#f59e0b,#ef4444 55%,#7c3aed) }
+.thumb.b { background:linear-gradient(160deg,#0ea5e9,#22c55e) }
+.thumb.c { background:linear-gradient(120deg,#334155,#64748b) }
+.thumb .play { position:absolute; inset:0; display:grid; place-items:center; color:#fff }
+.check { position:absolute; right:-4px; bottom:-4px; width:20px; height:20px; border-radius:50%; background:var(--primary); color:var(--on-primary);
+  display:grid; place-items:center; border:2px solid var(--primary-c) }
+.check .i { width:14px; height:14px }
+.badge { font-size:11px; font-weight:700; padding:2px 6px; border-radius:6px; background:var(--surface3); color:var(--muted) }
+
+.section { padding:16px 16px 6px; font-size:13px; font-weight:600; color:var(--primary); display:flex; justify-content:space-between }
+.section a { color:var(--muted); font-weight:500; text-decoration:none }
+
+.card { margin:4px 12px 8px; padding:16px; border-radius:20px; background:var(--surface2) }
+.card h3 { font-size:15px; font-weight:600; display:flex; justify-content:space-between }
+.card h3 span { color:var(--muted); font-weight:500; font-size:13px }
+.meter { display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--surface3); margin:12px 0 10px; gap:2px }
+.meter i { display:block }
+.legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted) }
+.legend span::before { content:""; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; background:var(--c) }
+
+.grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; padding:4px 8px }
+.cat { display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px 0; font-size:12px; border-radius:14px }
+.cat .ic { width:48px; height:48px; border-radius:16px }
+
+.nav { height:76px; flex:none; display:flex; background:var(--surface2); padding-top:10px }
+.nav button { flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; font-size:12px; color:var(--muted) }
+.nav .pill { width:60px; height:32px; border-radius:16px; display:grid; place-items:center }
+.nav .on { color:var(--fg); font-weight:600 }
+.nav .on .pill { background:var(--primary-c); color:var(--on-primary-c) }
+
+.fab { position:absolute; right:16px; bottom:16px; height:56px; padding:0 20px 0 16px; border-radius:16px; background:var(--primary-c); color:var(--on-primary-c);
+  display:flex; align-items:center; gap:10px; font-weight:600; box-shadow:0 3px 8px rgba(0,0,0,.18) }
+
+.actions { flex:none; display:flex; justify-content:space-around; padding:8px 4px 6px; background:var(--surface2); border-top:1px solid var(--border) }
+.actions button { display:flex; flex-direction:column; align-items:center; gap:2px; font-size:11.5px; min-width:56px; padding:6px 0; border-radius:12px }
+.actions .danger { color:var(--danger) }
+
+.scrim { position:absolute; inset:0; background:var(--scrim) }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-radius:28px 28px 0 0; padding:8px 0 12px }
+.sheet::before { content:""; display:block; width:32px; height:4px; border-radius:2px; background:var(--muted); opacity:.5; margin:6px auto 12px }
+.sheet h4 { font-size:18px; font-weight:500; padding:0 20px 4px }
+.sheet .sub { color:var(--muted); padding:0 20px 12px; font-size:13px }
+.dialog { position:absolute; left:24px; right:24px; top:50%; transform:translateY(-50%); background:var(--surface); border-radius:28px; padding:24px }
+.dialog h4 { font-size:20px; font-weight:500; margin-bottom:8px }
+.dialog p { color:var(--muted) }
+
+.btns { display:flex; gap:8px; justify-content:flex-end; padding:12px 20px 4px; flex-wrap:wrap }
+.btn { height:44px; padding:0 18px; border-radius:22px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; gap:8px }
+.btn.fill { background:var(--primary); color:var(--on-primary) }
+.btn.tonal { background:var(--primary-c); color:var(--on-primary-c) }
+.btn.text { color:var(--primary) }
+.btn.out { border:1px solid var(--border) }
+.btn.wide { width:100%; justify-content:center }
+
+.progress { height:6px; border-radius:3px; background:var(--surface3); overflow:hidden; margin:10px 0 6px }
+.progress i { display:block; height:100%; background:var(--primary); border-radius:3px }
+.op { margin:0 16px 10px; padding:14px 16px; border-radius:18px; background:var(--surface2) }
+.op .head { display:flex; align-items:center; gap:12px }
+.op .head .txt { flex:1; min-width:0 }
+.op .stats { display:flex; justify-content:space-between; font-size:12px; color:var(--muted) }
+
+.search { margin:8px 12px; height:56px; border-radius:28px; background:var(--surface2); display:flex; align-items:center; gap:8px; padding:0 4px 0 16px }
+.search .q { flex:1; font-size:16px }
+.search .q::after { content:""; display:inline-block; width:2px; height:20px; background:var(--primary); vertical-align:-4px; margin-left:1px }
+.chips { display:flex; gap:8px; padding:4px 12px 8px; overflow:hidden }
+.chipx { height:34px; padding:0 14px; border-radius:10px; border:1px solid var(--border); display:inline-flex; align-items:center; gap:6px; font-size:13px; white-space:nowrap }
+.chipx.on { background:var(--primary-c); color:var(--on-primary-c); border-color:transparent; font-weight:600 }
+.chipx .i { width:16px; height:16px }
+.switchrow { display:flex; align-items:center; justify-content:space-between; padding:8px 16px; font-size:13px }
+.sw { width:44px; height:26px; border-radius:13px; background:var(--surface3); border:2px solid var(--muted); position:relative }
+.sw::after { content:""; position:absolute; width:14px; height:14px; border-radius:50%; background:var(--muted); top:4px; left:4px }
+.sw.on { background:var(--primary); border-color:var(--primary) }
+.sw.on::after { width:18px; height:18px; top:2px; left:20px; background:var(--on-primary) }
+
+.hbar { height:6px; border-radius:3px; background:var(--surface3); margin-top:6px }
+.hbar i { display:block; height:100%; border-radius:3px; background:var(--c, var(--primary)) }
+
+.banner { margin:8px 12px; padding:12px 14px; border-radius:16px; background:var(--surface2); display:flex; gap:12px; font-size:13px; align-items:flex-start }
+.banner .i { color:var(--primary) }
+.banner b { display:block; font-size:14px }
+.banner p { color:var(--muted) }
+
+.field { margin:6px 20px 10px }
+.field label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px }
+.field div { height:48px; border:1px solid var(--border); border-radius:8px; padding:0 14px; display:flex; align-items:center }
+
+.mono { font-family:ui-monospace,"JetBrains Mono","Roboto Mono",monospace; font-size:12.5px; line-height:1.7 }
+.code { display:flex; padding:8px 0 }
+.code .ln { color:var(--muted); text-align:right; padding:0 12px 0 14px; opacity:.6; user-select:none }
+.code pre { flex:1; overflow:hidden; white-space:pre; padding-right:12px }
+.k{color:var(--t-aud)} .s{color:var(--t-img)} .n{color:var(--t-zip)}
+
+.kv { display:grid; grid-template-columns:110px 1fr; gap:8px 12px; padding:4px 20px 8px; font-size:13px }
+.kv dt { color:var(--muted) }
+.kv dd { overflow-wrap:anywhere }
+
+/* Onboarding */
+.onb { flex:1; display:flex; flex-direction:column; padding:28px 24px 20px }
+.logo { width:72px; height:72px; border-radius:22px; background:var(--primary); color:var(--on-primary); display:grid; place-items:center; margin-bottom:24px }
+.logo .i { width:40px; height:40px }
+.onb h2 { font-size:28px; font-weight:500; line-height:1.2 }
+.onb > p { color:var(--muted); margin:10px 0 20px }
+.perm { display:flex; gap:14px; padding:14px 0; border-top:1px solid var(--border) }
+.perm b { display:block }
+.perm p { color:var(--muted); font-size:13px }
+.perm .tag { font-size:11px; font-weight:700; color:var(--primary); text-transform:uppercase; letter-spacing:.04em }
+
+/* DeX window */
+.dexwrap { width:100%; overflow-x:auto; padding-bottom:8px }
+.dex { width:1180px; margin:0 auto; border-radius:12px; border:1px solid var(--border); background:var(--bg); overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,.25); font-size:13px }
+.dex .titlebar { height:36px; display:flex; align-items:center; padding:0 6px 0 14px; background:var(--surface2); gap:10px }
+.dex .titlebar .grow { flex:1 }
+.dex .titlebar .wb { width:36px; height:28px; display:grid; place-items:center; border-radius:6px }
+.dex .main { display:grid; grid-template-columns:220px 1fr 1fr; height:600px }
+.side { background:var(--surface); border-right:1px solid var(--border); padding:8px; overflow:hidden }
+.side h5 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:12px 10px 4px }
+.side div { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:8px }
+.side div.on { background:var(--primary-c); color:var(--on-primary-c); font-weight:600 }
+.side .i { width:20px; height:20px; color:var(--muted) }
+.side .on .i { color:inherit }
+.pane { display:flex; flex-direction:column; min-width:0; border-right:1px solid var(--border); position:relative }
+.pane:last-child { border-right:0 }
+.pane.active { box-shadow:inset 0 3px 0 var(--primary) }
+.pane .ptabs { display:flex; gap:2px; padding:6px 6px 0; background:var(--surface2) }
+.pane .ptab { padding:7px 12px; border-radius:8px 8px 0 0; display:flex; gap:8px; align-items:center; color:var(--muted) }
+.pane .ptab.on { background:var(--bg); color:var(--fg); font-weight:600 }
+.pane .ptab .i { width:16px; height:16px }
+.pane .tool { display:flex; align-items:center; gap:4px; padding:6px 8px; border-bottom:1px solid var(--border) }
+.pane .path { flex:1; height:32px; border-radius:8px; background:var(--surface2); display:flex; align-items:center; padding:0 10px; gap:4px; color:var(--muted) }
+.pane .path b { color:var(--fg); font-weight:600 }
+.pane .tool .ib { width:34px; height:34px; border-radius:8px }
+.pane .tool .ib .i { width:20px; height:20px }
+table { width:100%; border-collapse:collapse }
+th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; padding:6px 10px; border-bottom:1px solid var(--border) }
+th.r, td.r { text-align:right }
+td { padding:5px 10px; white-space:nowrap }
+td .nm { display:flex; align-items:center; gap:10px }
+td .ic { width:26px; height:26px; border-radius:7px }
+td .ic .i { width:16px; height:16px }
+tr.sel td { background:var(--primary-c); color:var(--on-primary-c) }
+tr.hover td { background:var(--surface2) }
+tr.drop td { background:color-mix(in srgb, var(--primary) 18%, transparent); outline:2px dashed var(--primary); outline-offset:-2px }
+.pane .foot { margin-top:auto; padding:6px 12px; border-top:1px solid var(--border); color:var(--muted); font-size:12px; display:flex; justify-content:space-between }
+.menu { position:absolute; width:230px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:6px; box-shadow:0 10px 30px rgba(0,0,0,.25) }
+.menu div { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:6px }
+.menu div:hover, .menu div.hl { background:var(--surface2) }
+.menu kbd { margin-left:auto; color:var(--muted); font:12px system-ui }
+.menu hr { border:0; border-top:1px solid var(--border); margin:4px 0 }
+.menu .i { width:18px; height:18px; color:var(--muted) }
+.ghost { position:absolute; padding:6px 12px; border-radius:8px; background:var(--primary); color:var(--on-primary); font-weight:600; display:flex; gap:8px; align-items:center; box-shadow:0 6px 16px rgba(0,0,0,.3) }
+.dex .statusbar { height:30px; display:flex; align-items:center; gap:18px; padding:0 14px; background:var(--surface2); color:var(--muted); font-size:12px }
+.dex .statusbar kbd { font:11px ui-monospace,monospace; padding:1px 5px; border:1px solid var(--border); border-radius:4px; color:var(--fg) }
+.wide { width:auto; max-width:1240px; margin:48px auto 0 }
+.wide figcaption { max-width:900px }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></symbol>
+  <symbol id="movie" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></symbol>
+  <symbol id="music" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></symbol>
+  <symbol id="zip" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-2 6h-2v2h2v2h-2v2h-2v-2h2v-2h-2v-2h2v-2h-2V8h2v2h2v2z"/></symbol>
+  <symbol id="android" viewBox="0 0 24 24"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="delete" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
+  <symbol id="cut" viewBox="0 0 24 24"><path d="M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm0 12c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zM19 3l-6 6 2 2 7-7V3z"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></symbol>
+  <symbol id="edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="sort" viewBox="0 0 24 24"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="star" viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></symbol>
+  <symbol id="cloud" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><path d="M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></symbol>
+  <symbol id="pie" viewBox="0 0 24 24"><path d="M11 2v20c-5.07-.5-9-4.79-9-10s3.93-9.5 9-10zm2.03 0v8.99H22c-.47-4.74-4.24-8.52-8.97-8.99zm0 11.01V22c4.74-.47 8.5-4.25 8.97-8.99h-8.97z"/></symbol>
+  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></symbol>
+  <symbol id="restore" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 3.99L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18z"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><path d="M17 1.01 7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></symbol>
+  <symbol id="tab" viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h10v4h8v10z"/></symbol>
+  <symbol id="columns" viewBox="0 0 24 24"><path d="M10 18h5V5h-5v13zm-6 0h5V5H4v13zM16 5v13h5V5h-5z"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></symbol>
+  <symbol id="selectall" viewBox="0 0 24 24"><path d="M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H3c0 1.1.9 2 2 2zm-2-4h2v-2H3v2zM9 3H7v2h2V3zm2 18h2v-2h-2v2zm8-8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2zm0-12h2V7h-2v2zm0 8h2v-2h-2v2zm-4 4h2v-2h-2v2zm0-16h2V3h-2v2zM7 17h10V7H7v10zm2-8h6v6H9V9z"/></symbol>
+  <symbol id="paste" viewBox="0 0 24 24"><path d="M19 2h-4.18C14.4.84 13.3 0 12 0S9.6.84 9.18 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z"/></symbol>
+  <symbol id="usb" viewBox="0 0 24 24"><path d="M15 7v4h1v2h-3V5h2l-3-4-3 4h2v8H8v-2.07c.7-.37 1.2-1.08 1.2-1.93 0-1.21-.99-2.2-2.2-2.2-1.21 0-2.2.99-2.2 2.2 0 .85.5 1.56 1.2 1.93V13c0 1.11.89 2 2 2h3v3.05c-.71.37-1.2 1.1-1.2 1.95a2.2 2.2 0 0 0 4.4 0c0-.85-.49-1.58-1.2-1.95V15h3c1.11 0 2-.89 2-2v-2h1V7h-4z"/></symbol>
+  <symbol id="max" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V7h14v12z"/></symbol>
+  <symbol id="min" viewBox="0 0 24 24"><path d="M6 19h12v2H6z"/></symbol>
+</svg>
+
+<header class="top">
+  <div>
+    <h1>nFile — mockup v0.1</h1>
+    <p>Target: Galaxy S26 (frame 384×832, ~393dp), sideload. Package <code>dev.raka.nfile</code>. Material 3, flat, tanpa shadow kecuali FAB/menu. Warna aksen biru di sini cuma fallback: app asli pakai Material You dynamic color dari wallpaper One UI.</p>
+    <div class="open"><b>Keputusan review:</b>
+      <ul>
+        <li>Bahasa UI: Indonesia dulu. English nanti lewat <code>strings.xml</code>.</li>
+        <li>Navigasi: bottom nav 4 tab (Beranda / File / Jaringan / Alat).</li>
+        <li>Tap item: buka file. Long-press: mode pilih.</li>
+        <li>Mode FTP server (layar 8): disimpan.</li>
+        <li>Shortcut ala Total Commander di DeX (F5 salin, F6 pindah): disimpan.</li>
+      </ul>
+    </div>
+  </div>
+  <button class="toggle" id="themeBtn" type="button">Ganti tema</button>
+</header>
+
+<main class="gallery">
+
+<!-- 0. Onboarding -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body"><div class="onb">
+      <div class="logo"><svg class="i"><use href="#folder"/></svg></div>
+      <h2>Selamat datang di nFile</h2>
+      <p>Satu izin wajib. Sisanya opsional dan bisa diaktifkan nanti dari Pengaturan.</p>
+      <div class="perm"><div class="ic"><svg class="i"><use href="#phone"/></svg></div><div><span class="tag">Wajib</span><b>Akses semua file</b><p>MANAGE_EXTERNAL_STORAGE. Tanpa ini, nFile hanya bisa lihat media.</p></div></div>
+      <div class="perm"><div class="ic apk"><svg class="i"><use href="#shield"/></svg></div><div><span class="tag">Opsional</span><b>Shizuku</b><p>Buka Android/data dan Android/obb tanpa root.</p></div></div>
+      <div class="perm"><div class="ic zip"><svg class="i"><use href="#lock"/></svg></div><div><span class="tag">Opsional</span><b>Root</b><p>Akses / (system). Hanya kalau HP sudah di-root.</p></div></div>
+      <div style="margin-top:auto"><button class="btn fill wide" type="button">Beri akses semua file</button></div>
+    </div></div>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>0. Onboarding izin</b><ul><li>Muncul sekali. Tombol membuka Settings sistem.</li><li>Shizuku/root tidak diminta di awal.</li></ul></figcaption>
+</figure>
+
+<!-- 1. Home -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><h2>nFile</h2><button class="ib" aria-label="Cari"><svg class="i"><use href="#search"/></svg></button><button class="ib" aria-label="Menu"><svg class="i"><use href="#more"/></svg></button></div>
+      <div class="scroll">
+        <div class="card">
+          <h3>Penyimpanan internal <span>148 / 256 GB</span></h3>
+          <div class="meter"><i style="width:22%;background:var(--t-img)"></i><i style="width:14%;background:var(--t-vid)"></i><i style="width:6%;background:var(--t-aud)"></i><i style="width:5%;background:var(--t-doc)"></i><i style="width:11%;background:var(--t-code)"></i></div>
+          <div class="legend"><span style="--c:var(--t-img)">Gambar 56 GB</span><span style="--c:var(--t-vid)">Video 36 GB</span><span style="--c:var(--t-aud)">Audio 15 GB</span><span style="--c:var(--t-doc)">Dokumen 12 GB</span><span style="--c:var(--t-code)">App &amp; lain 29 GB</span></div>
+        </div>
+        <div class="grid4">
+          <div class="cat"><div class="ic img"><svg class="i"><use href="#image"/></svg></div>Gambar</div>
+          <div class="cat"><div class="ic vid"><svg class="i"><use href="#movie"/></svg></div>Video</div>
+          <div class="cat"><div class="ic aud"><svg class="i"><use href="#music"/></svg></div>Audio</div>
+          <div class="cat"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div>Dokumen</div>
+          <div class="cat"><div class="ic zip"><svg class="i"><use href="#zip"/></svg></div>Arsip</div>
+          <div class="cat"><div class="ic apk"><svg class="i"><use href="#android"/></svg></div>APK</div>
+          <div class="cat"><div class="ic"><svg class="i"><use href="#download"/></svg></div>Unduhan</div>
+          <div class="cat"><div class="ic code"><svg class="i"><use href="#history"/></svg></div>Terbaru</div>
+        </div>
+        <div class="section">Lokasi</div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#phone"/></svg></div><div class="txt"><div class="name">Penyimpanan internal</div><div class="meta">108 GB kosong</div></div></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#usb"/></svg></div><div class="txt"><div class="name">USB OTG · SanDisk</div><div class="meta">exFAT · 41 GB kosong</div></div></div>
+        <div class="row"><div class="ic apk"><svg class="i"><use href="#shield"/></svg></div><div class="txt"><div class="name">Android/data</div><div class="meta">via Shizuku</div></div><span class="badge">SHIZUKU</span>&nbsp;&nbsp;</div>
+        <div class="section">Bookmark <a href="#">Atur</a></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#star"/></svg></div><div class="txt"><div class="name">DCIM/Camera</div></div></div>
+      </div>
+    </div>
+    <nav class="nav"><button class="on"><span class="pill"><svg class="i"><use href="#home"/></svg></span>Beranda</button><button><span class="pill"><svg class="i"><use href="#folder"/></svg></span>File</button><button><span class="pill"><svg class="i"><use href="#cloud"/></svg></span>Jaringan</button><button><span class="pill"><svg class="i"><use href="#tune"/></svg></span>Alat</button></nav>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>1. Beranda</b><ul><li>Bar storage per kategori dari MediaStore (cepat, tanpa scan).</li><li>Kategori = query MediaStore, bukan scan folder.</li><li>Lokasi otomatis: internal, USB/SD, Shizuku, root.</li></ul></figcaption>
+</figure>
+
+<!-- 2. Browser -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="title"><b>Download</b></div><button class="ib" aria-label="Cari"><svg class="i"><use href="#search"/></svg></button><button class="ib" aria-label="Menu"><svg class="i"><use href="#more"/></svg></button></div>
+      <div class="crumbs"><span>Internal</span><svg class="i"><use href="#chev"/></svg><span>Download</span></div>
+      <div class="tabs"><div class="tab on">Download<svg class="i"><use href="#close"/></svg></div><div class="tab">Camera<svg class="i"><use href="#close"/></svg></div><div class="tab">NAS · Film<svg class="i"><use href="#close"/></svg></div></div>
+      <div class="bar"><span class="chip">Diubah ↓</span><span class="grow">· 128 item · 3,4 GB</span><button class="ib" aria-label="Urutkan"><svg class="i"><use href="#sort"/></svg></button><button class="ib" aria-label="Tampilan grid"><svg class="i"><use href="#grid"/></svg></button></div>
+      <div class="scroll">
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">Telegram</div><div class="meta">214 item · 2 hari lalu</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">Kuliah</div><div class="meta">38 item · 5 Okt</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="thumb a"></div><div class="txt"><div class="name">IMG_20261011_0832.jpg</div><div class="meta">4,2 MB · kemarin 08.32</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="thumb c"><span class="play"><svg class="i sm"><use href="#movie"/></svg></span></div><div class="txt"><div class="name">rekaman-rapat.mp4</div><div class="meta">1,1 GB · 42:10 · 9 Okt</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name">Laporan-Q3.pdf</div><div class="meta">2,8 MB · 8 Okt</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="ic zip"><svg class="i"><use href="#zip"/></svg></div><div class="txt"><div class="name">skripsi-final.zip</div><div class="meta">12,4 MB · 7 Okt</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="ic apk"><svg class="i"><use href="#android"/></svg></div><div class="txt"><div class="name">nFile-0.1.0.apk</div><div class="meta">9,6 MB · v0.1.0 · 6 Okt</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="ic aud"><svg class="i"><use href="#music"/></svg></div><div class="txt"><div class="name">podcast-ep12.mp3</div><div class="meta">48 MB · 4 Okt</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+        <div class="row"><div class="ic code"><svg class="i"><use href="#code"/></svg></div><div class="txt"><div class="name">config.json</div><div class="meta">3 KB · 2 Okt</div></div><button class="ib" aria-label="Opsi"><svg class="i"><use href="#more"/></svg></button></div>
+      </div>
+      <button class="fab" type="button"><svg class="i"><use href="#add"/></svg>Baru</button>
+    </div>
+    <nav class="nav"><button><span class="pill"><svg class="i"><use href="#home"/></svg></span>Beranda</button><button class="on"><span class="pill"><svg class="i"><use href="#folder"/></svg></span>File</button><button><span class="pill"><svg class="i"><use href="#cloud"/></svg></span>Jaringan</button><button><span class="pill"><svg class="i"><use href="#tune"/></svg></span>Alat</button></nav>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>2. Browser</b><ul><li>Tab ditaruh di atas list. Satu tab bisa campur lokal dan jaringan.</li><li>Tap breadcrumb untuk lompat folder. Long-press breadcrumb untuk copy path.</li><li>Thumbnail di-load setelah scroll berhenti.</li></ul></figcaption>
+</figure>
+
+<!-- 3. Multi-select -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar ctx"><button class="ib" aria-label="Batal pilih"><svg class="i"><use href="#close"/></svg></button><div class="title"><b>3 dipilih</b><small>1,1 GB</small></div><button class="ib" aria-label="Pilih semua"><svg class="i"><use href="#selectall"/></svg></button></div>
+      <div class="crumbs" style="padding-top:8px"><span>Internal</span><svg class="i"><use href="#chev"/></svg><span>Download</span></div>
+      <div class="scroll">
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">Telegram</div><div class="meta">214 item · 2 hari lalu</div></div></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">Kuliah</div><div class="meta">38 item · 5 Okt</div></div></div>
+        <div class="row sel"><div class="thumb a"><span class="check"><svg class="i"><use href="#check"/></svg></span></div><div class="txt"><div class="name">IMG_20261011_0832.jpg</div><div class="meta">4,2 MB · kemarin 08.32</div></div></div>
+        <div class="row sel"><div class="thumb c"><span class="check"><svg class="i"><use href="#check"/></svg></span></div><div class="txt"><div class="name">rekaman-rapat.mp4</div><div class="meta">1,1 GB · 9 Okt</div></div></div>
+        <div class="row sel"><div class="ic doc"><svg class="i"><use href="#file"/></svg><span class="check"><svg class="i"><use href="#check"/></svg></span></div><div class="txt"><div class="name">Laporan-Q3.pdf</div><div class="meta">2,8 MB · 8 Okt</div></div></div>
+        <div class="row"><div class="ic zip"><svg class="i"><use href="#zip"/></svg></div><div class="txt"><div class="name">skripsi-final.zip</div><div class="meta">12,4 MB · 7 Okt</div></div></div>
+        <div class="row"><div class="ic apk"><svg class="i"><use href="#android"/></svg></div><div class="txt"><div class="name">nFile-0.1.0.apk</div><div class="meta">9,6 MB · 6 Okt</div></div></div>
+        <div class="row"><div class="ic aud"><svg class="i"><use href="#music"/></svg></div><div class="txt"><div class="name">podcast-ep12.mp3</div><div class="meta">48 MB · 4 Okt</div></div></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button><svg class="i"><use href="#copy"/></svg>Salin</button>
+      <button><svg class="i"><use href="#cut"/></svg>Pindah</button>
+      <button><svg class="i"><use href="#share"/></svg>Bagikan</button>
+      <button><svg class="i"><use href="#zip"/></svg>Kompres</button>
+      <button class="danger"><svg class="i"><use href="#delete"/></svg>Hapus</button>
+      <button><svg class="i"><use href="#more"/></svg>Lain</button>
+    </div>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>3. Mode pilih</b><ul><li>Long-press untuk masuk mode pilih. Drag vertikal untuk pilih rentang.</li><li>Hapus = pindah ke Sampah, bisa di-undo lewat snackbar.</li><li>Rename hanya muncul di "Lain" kalau 1 item.</li></ul></figcaption>
+</figure>
+
+<!-- 4. Paste + progress -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="title"><b>Backup</b></div><button class="ib" aria-label="Menu"><svg class="i"><use href="#more"/></svg></button></div>
+      <div class="crumbs"><span>USB OTG</span><svg class="i"><use href="#chev"/></svg><span>Backup</span></div>
+      <div class="scroll">
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">2025</div><div class="meta">1.204 item</div></div></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">Foto HP lama</div><div class="meta">3.882 item</div></div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <h4>Operasi berjalan</h4>
+        <div class="sub">Tetap jalan di background lewat notifikasi.</div>
+        <div class="op">
+          <div class="head"><div class="ic"><svg class="i"><use href="#copy"/></svg></div><div class="txt"><b>Menyalin 3 item</b><div class="meta" style="font-size:12.5px;color:var(--muted)">Download → USB OTG/Backup</div></div><button class="ib" aria-label="Jeda"><svg class="i"><use href="#pause"/></svg></button><button class="ib" aria-label="Batalkan"><svg class="i"><use href="#close"/></svg></button></div>
+          <div class="progress"><i style="width:62%"></i></div>
+          <div class="stats"><span>682 MB / 1,1 GB · rekaman-rapat.mp4</span><span>94 MB/s · 4 dtk</span></div>
+        </div>
+        <div class="op">
+          <div class="head"><div class="ic zip"><svg class="i"><use href="#zip"/></svg></div><div class="txt"><b>Ekstrak skripsi-final.zip</b><div class="meta" style="font-size:12.5px;color:var(--muted)">Antre · mulai setelah operasi di atas</div></div><button class="ib" aria-label="Batalkan"><svg class="i"><use href="#close"/></svg></button></div>
+        </div>
+        <div class="dialog" style="position:static;transform:none;margin:4px 16px 0;padding:16px;background:var(--surface2);border-radius:18px">
+          <b>Konflik: IMG_20261011_0832.jpg sudah ada</b>
+          <p style="font-size:13px;margin-top:2px">Tujuan 4,1 MB, 10 Okt · Sumber 4,2 MB, 11 Okt</p>
+          <div class="btns" style="padding:10px 0 0;justify-content:flex-start"><button class="btn tonal">Timpa</button><button class="btn out">Lewati</button><button class="btn out">Ganti nama</button></div>
+          <div class="switchrow" style="padding:8px 0 0">Terapkan ke semua konflik<span class="sw on"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>4. Operasi file</b><ul><li>Foreground service + antrean. Operasi kedua ke drive sama menunggu, beda drive jalan paralel.</li><li>Konflik ditanya inline. Operasi tidak diblok sampai semua konflik selesai.</li><li>Pause/resume per operasi.</li></ul></figcaption>
+</figure>
+
+<!-- 5. Search -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="search"><svg class="i"><use href="#back"/></svg><span class="q">laporan</span><button class="ib" aria-label="Hapus"><svg class="i"><use href="#close"/></svg></button></div>
+      <div class="chips"><span class="chipx on"><svg class="i"><use href="#check"/></svg>Dokumen</span><span class="chipx">Gambar</span><span class="chipx">&gt; 10 MB</span><span class="chipx">7 hari</span></div>
+      <div class="switchrow"><span>Di: <b>Penyimpanan internal</b> ▾</span><span style="display:flex;gap:8px;align-items:center">Cari isi file <span class="sw"></span></span></div>
+      <div class="bar" style="border:0">14 hasil · 38 ms</div>
+      <div class="scroll">
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name"><mark>Laporan</mark>-Q3.pdf</div><div class="meta">/Download · 2,8 MB</div></div></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name"><mark>Laporan</mark>-Q2-final-rev3.docx</div><div class="meta">/Documents/Kantor · 1,1 MB</div></div></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name"><mark>laporan</mark>_keuangan_2026.xlsx</div><div class="meta">/Documents/Kantor/Arsip · 640 KB</div></div></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name"><mark>Laporan</mark> Praktikum</div><div class="meta">/Download/Kuliah · 12 item</div></div></div>
+        <div class="row"><div class="ic code"><svg class="i"><use href="#code"/></svg></div><div class="txt"><div class="name">template-<mark>laporan</mark>.md</div><div class="meta">/Documents/Notes · 4 KB</div></div></div>
+        <div class="row"><div class="ic zip"><svg class="i"><use href="#zip"/></svg></div><div class="txt"><div class="name"><mark>laporan</mark>-2025.zip</div><div class="meta">/Backup · 88 MB</div></div></div>
+      </div>
+    </div>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>5. Search</b><ul><li>Nama file dicari di index FTS. Index di-update dari FileObserver + scan malam.</li><li>"Cari isi file" opsional. Hanya teks/kode/PDF, dan lebih lambat.</li><li>Scope bisa diganti ke folder aktif atau koneksi jaringan.</li></ul></figcaption>
+</figure>
+
+<!-- 6. Analyzer -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="title"><b>Analisis penyimpanan</b><small>Scan 4 dtk lalu · 412.880 file</small></div></div>
+      <div class="scroll">
+        <div class="card" style="display:flex;gap:12px">
+          <div style="flex:1"><b style="font-size:20px">2,1 GB</b><div class="meta" style="color:var(--muted);font-size:12.5px">Duplikat · 318 file</div></div>
+          <div style="flex:1"><b style="font-size:20px">14,6 GB</b><div class="meta" style="color:var(--muted);font-size:12.5px">File &gt; 500 MB · 11 file</div></div>
+          <div style="flex:1"><b style="font-size:20px">3,8 GB</b><div class="meta" style="color:var(--muted);font-size:12.5px">Unduhan &gt; 90 hari</div></div>
+        </div>
+        <div class="section">Folder terbesar</div>
+        <div class="row"><div class="ic img"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name" style="display:flex;justify-content:space-between"><span>DCIM/Camera</span><b>41,2 GB</b></div><div class="hbar"><i style="width:100%;--c:var(--t-img)"></i></div></div><svg class="i" style="color:var(--muted);margin-right:12px"><use href="#chev"/></svg></div>
+        <div class="row"><div class="ic vid"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name" style="display:flex;justify-content:space-between"><span>Movies</span><b>22,0 GB</b></div><div class="hbar"><i style="width:53%;--c:var(--t-vid)"></i></div></div><svg class="i" style="color:var(--muted);margin-right:12px"><use href="#chev"/></svg></div>
+        <div class="row"><div class="ic code"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name" style="display:flex;justify-content:space-between"><span>Android/data</span><b>18,7 GB</b></div><div class="hbar"><i style="width:45%;--c:var(--t-code)"></i></div></div><svg class="i" style="color:var(--muted);margin-right:12px"><use href="#chev"/></svg></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name" style="display:flex;justify-content:space-between"><span>Telegram</span><b>9,4 GB</b></div><div class="hbar"><i style="width:23%"></i></div></div><svg class="i" style="color:var(--muted);margin-right:12px"><use href="#chev"/></svg></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name" style="display:flex;justify-content:space-between"><span>Download</span><b>3,4 GB</b></div><div class="hbar"><i style="width:8%"></i></div></div><svg class="i" style="color:var(--muted);margin-right:12px"><use href="#chev"/></svg></div>
+        <div class="section">Duplikat teratas</div>
+        <div class="row"><div class="thumb b"></div><div class="txt"><div class="name">VID_20260814_1902.mp4 ×3</div><div class="meta">412 MB terbuang · Camera, Telegram, WhatsApp</div></div><button class="btn text">Tinjau</button></div>
+      </div>
+    </div>
+    <nav class="nav"><button><span class="pill"><svg class="i"><use href="#home"/></svg></span>Beranda</button><button><span class="pill"><svg class="i"><use href="#folder"/></svg></span>File</button><button><span class="pill"><svg class="i"><use href="#cloud"/></svg></span>Jaringan</button><button class="on"><span class="pill"><svg class="i"><use href="#tune"/></svg></span>Alat</button></nav>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>6. Analisis penyimpanan</b><ul><li>Scan native (getdents64) ditulis ke tabel ukuran per folder.</li><li>Duplikat: kelompokkan ukuran sama, hash 64 KB awal, lalu hash penuh.</li><li>Masuk tab "Alat" bersama Sampah dan Pengaturan.</li></ul></figcaption>
+</figure>
+
+<!-- 7. Archive -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="title"><b>skripsi-final.zip</b><small>ZIP · 48 file · 12,4 MB → 31 MB</small></div><button class="ib" aria-label="Cari"><svg class="i"><use href="#search"/></svg></button></div>
+      <div class="crumbs"><span>skripsi-final.zip</span><svg class="i"><use href="#chev"/></svg><span>bab</span></div>
+      <div class="scroll">
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">gambar</div><div class="meta">22 item</div></div></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name">bab1-pendahuluan.docx</div><div class="meta">284 KB → 312 KB</div></div></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name">bab2-tinjauan.docx</div><div class="meta">1,2 MB → 1,4 MB</div></div></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name">bab3-metodologi.docx</div><div class="meta">540 KB → 610 KB</div></div></div>
+        <div class="row"><div class="ic code"><svg class="i"><use href="#code"/></svg></div><div class="txt"><div class="name">daftar-pustaka.bib</div><div class="meta">18 KB → 64 KB</div></div></div>
+        <div class="row"><div class="ic zip"><svg class="i"><use href="#zip"/></svg></div><div class="txt"><div class="name">dataset.7z</div><div class="meta">8,8 MB · arsip di dalam arsip</div></div></div>
+        <div class="banner"><svg class="i"><use href="#info"/></svg><div><b>Buka tanpa ekstrak</b><p>Tap file untuk preview. File di-stream ke cache, bukan diekstrak semua.</p></div></div>
+      </div>
+    </div>
+    <div class="btns" style="padding:12px 16px;border-top:1px solid var(--border);background:var(--surface2)"><button class="btn out">Ekstrak ke…</button><button class="btn fill">Ekstrak di sini</button></div>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>7. Arsip</b><ul><li>Arsip dibuka seperti folder (FileSource Archive).</li><li>ZIP pakai java.util.zip. 7z/RAR/tar pakai libarchive yang di-load saat pertama kali dipakai.</li><li>Arsip dengan password minta input saat dibuka.</li></ul></figcaption>
+</figure>
+
+<!-- 8. Network -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><h2>Jaringan</h2><button class="ib" aria-label="Menu"><svg class="i"><use href="#more"/></svg></button></div>
+      <div class="scroll">
+        <div class="section">Tersimpan</div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#server"/></svg></div><div class="txt"><div class="name">NAS Rumah</div><div class="meta">SMB · 192.168.1.10/media · terhubung</div></div><span class="badge" style="color:var(--ok)">ON</span>&nbsp;&nbsp;&nbsp;</div>
+        <div class="row"><div class="ic apk"><svg class="i"><use href="#lock"/></svg></div><div class="txt"><div class="name">VPS</div><div class="meta">SFTP · raka@vps.example.com:22</div></div></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#cloud"/></svg></div><div class="txt"><div class="name">Google Drive</div><div class="meta">raka@gmail.com · 41 / 100 GB</div></div></div>
+        <div class="section">Terdeteksi di Wi-Fi ini</div>
+        <div class="row"><div class="ic code"><svg class="i"><use href="#server"/></svg></div><div class="txt"><div class="name">DESKTOP-RAKA</div><div class="meta">SMB · 192.168.1.23</div></div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <h4>Tambah koneksi</h4>
+        <div class="sub">Kredensial disimpan terenkripsi di Android Keystore.</div>
+        <div class="grid4" style="padding:0 12px 8px">
+          <div class="cat"><div class="ic"><svg class="i"><use href="#server"/></svg></div>SMB</div>
+          <div class="cat"><div class="ic apk"><svg class="i"><use href="#lock"/></svg></div>SFTP</div>
+          <div class="cat"><div class="ic code"><svg class="i"><use href="#server"/></svg></div>FTP</div>
+          <div class="cat"><div class="ic aud"><svg class="i"><use href="#cloud"/></svg></div>WebDAV</div>
+          <div class="cat"><div class="ic doc"><svg class="i"><use href="#cloud"/></svg></div>G Drive</div>
+          <div class="cat"><div class="ic"><svg class="i"><use href="#cloud"/></svg></div>OneDrive</div>
+          <div class="cat"><div class="ic img"><svg class="i"><use href="#cloud"/></svg></div>Dropbox</div>
+          <div class="cat"><div class="ic zip"><svg class="i"><use href="#phone"/></svg></div>FTP server</div>
+        </div>
+      </div>
+    </div>
+    <nav class="nav"><button><span class="pill"><svg class="i"><use href="#home"/></svg></span>Beranda</button><button><span class="pill"><svg class="i"><use href="#folder"/></svg></span>File</button><button class="on"><span class="pill"><svg class="i"><use href="#cloud"/></svg></span>Jaringan</button><button><span class="pill"><svg class="i"><use href="#tune"/></svg></span>Alat</button></nav>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>8. Jaringan</b><ul><li>Auto-discovery SMB via mDNS/NetBIOS.</li><li>"FTP server" = HP jadi server untuk transfer ke PC. Usul tambahan, boleh dibuang.</li><li>Logo cloud di app asli pakai aset resmi, bukan ikon generik.</li></ul></figcaption>
+</figure>
+
+<!-- 9. Trash -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="title"><b>Sampah</b><small>23 item · 1,2 GB</small></div><button class="btn text">Kosongkan</button></div>
+      <div class="banner"><svg class="i"><use href="#info"/></svg><div><b>Dihapus permanen setelah 30 hari</b><p>File dipindah ke .nfile-trash di drive yang sama, jadi hapus dan restore instan.</p></div></div>
+      <div class="scroll">
+        <div class="row"><div class="thumb c"><span class="play"><svg class="i sm"><use href="#movie"/></svg></span></div><div class="txt"><div class="name">screen-rec-0921.mp4</div><div class="meta">dari /Movies · 812 MB · sisa 28 hari</div></div><button class="ib" aria-label="Pulihkan"><svg class="i"><use href="#restore"/></svg></button></div>
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">old-project</div><div class="meta">dari /Documents · 64 item · sisa 21 hari</div></div><button class="ib" aria-label="Pulihkan"><svg class="i"><use href="#restore"/></svg></button></div>
+        <div class="row"><div class="thumb b"></div><div class="txt"><div class="name">IMG_20260930_1714.jpg</div><div class="meta">dari /DCIM/Camera · 5,1 MB · sisa 18 hari</div></div><button class="ib" aria-label="Pulihkan"><svg class="i"><use href="#restore"/></svg></button></div>
+        <div class="row"><div class="ic apk"><svg class="i"><use href="#android"/></svg></div><div class="txt"><div class="name">game-mod.apk</div><div class="meta">dari /Download · 220 MB · sisa 9 hari</div></div><button class="ib" aria-label="Pulihkan"><svg class="i"><use href="#restore"/></svg></button></div>
+        <div class="row"><div class="ic doc"><svg class="i"><use href="#file"/></svg></div><div class="txt"><div class="name">draft-lama.docx</div><div class="meta">dari /Documents · 210 KB · sisa 2 hari</div></div><button class="ib" aria-label="Pulihkan"><svg class="i"><use href="#restore"/></svg></button></div>
+      </div>
+    </div>
+    <nav class="nav"><button><span class="pill"><svg class="i"><use href="#home"/></svg></span>Beranda</button><button><span class="pill"><svg class="i"><use href="#folder"/></svg></span>File</button><button><span class="pill"><svg class="i"><use href="#cloud"/></svg></span>Jaringan</button><button class="on"><span class="pill"><svg class="i"><use href="#tune"/></svg></span>Alat</button></nav>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>9. Sampah</b><ul><li>Trash per volume (rename, bukan copy).</li><li>File jaringan tidak masuk Sampah. Hapus permanen pakai konfirmasi.</li></ul></figcaption>
+</figure>
+
+<!-- 10. Properties sheet -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="title"><b>Download</b></div></div>
+      <div class="scroll">
+        <div class="row"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><div class="txt"><div class="name">Telegram</div><div class="meta">214 item</div></div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="row" style="padding-top:0"><div class="ic apk"><svg class="i"><use href="#android"/></svg></div><div class="txt"><div class="name"><b>nFile-0.1.0.apk</b></div><div class="meta">dev.raka.nfile · v0.1.0 (1)</div></div></div>
+        <dl class="kv">
+          <dt>Lokasi</dt><dd>/storage/emulated/0/Download</dd>
+          <dt>Ukuran</dt><dd>9,6 MB (10.066.329 byte)</dd>
+          <dt>Diubah</dt><dd>6 Okt 2026, 21.14</dd>
+          <dt>Izin</dt><dd class="mono">-rw-rw---- u0_a312</dd>
+          <dt>SHA-256</dt><dd class="mono">9f2c…a71e <a href="#" style="color:var(--primary)">salin</a></dd>
+          <dt>Signature</dt><dd>CN=Raka · cocok dengan versi terpasang</dd>
+        </dl>
+        <div class="row" style="min-height:52px"><svg class="i" style="color:var(--muted)"><use href="#download"/></svg><div class="txt">Install</div></div>
+        <div class="row" style="min-height:52px"><svg class="i" style="color:var(--muted)"><use href="#edit"/></svg><div class="txt">Ganti nama</div></div>
+        <div class="row" style="min-height:52px"><svg class="i" style="color:var(--muted)"><use href="#zip"/></svg><div class="txt">Lihat isi APK</div></div>
+        <div class="row" style="min-height:52px"><svg class="i" style="color:var(--muted)"><use href="#star"/></svg><div class="txt">Buka dengan…</div></div>
+      </div>
+    </div>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>10. Opsi file / properti</b><ul><li>Dibuka dari tombol ⋮ di baris. Aksi mengikuti tipe file (APK: install, cek signature).</li><li>Hash dihitung saat sheet dibuka, hanya untuk file &lt; 2 GB.</li></ul></figcaption>
+</figure>
+
+<!-- 11. Text viewer -->
+<figure>
+  <div class="phone"><div class="status"><span>09.41</span><span>5G 87%</span></div>
+    <div class="body">
+      <div class="appbar"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="title"><b>config.json</b><small>3 KB · UTF-8 · LF</small></div><button class="ib" aria-label="Cari"><svg class="i"><use href="#search"/></svg></button><button class="ib" aria-label="Edit"><svg class="i"><use href="#edit"/></svg></button></div>
+      <div class="scroll" style="background:var(--surface)">
+        <div class="code mono"><div class="ln">1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9<br>10<br>11<br>12<br>13<br>14<br>15<br>16<br>17<br>18<br>19<br>20<br>21<br>22</div><pre>{
+  <span class="k">"server"</span>: {
+    <span class="k">"host"</span>: <span class="s">"0.0.0.0"</span>,
+    <span class="k">"port"</span>: <span class="n">8080</span>,
+    <span class="k">"tls"</span>: <span class="n">false</span>
+  },
+  <span class="k">"storage"</span>: {
+    <span class="k">"root"</span>: <span class="s">"/data/media"</span>,
+    <span class="k">"maxUploadMb"</span>: <span class="n">512</span>,
+    <span class="k">"thumbnails"</span>: <span class="n">true</span>
+  },
+  <span class="k">"users"</span>: [
+    {
+      <span class="k">"name"</span>: <span class="s">"raka"</span>,
+      <span class="k">"role"</span>: <span class="s">"admin"</span>
+    }
+  ],
+  <span class="k">"log"</span>: {
+    <span class="k">"level"</span>: <span class="s">"info"</span>,
+    <span class="k">"file"</span>: <span class="s">"server.log"</span>
+  }
+}</pre></div>
+      </div>
+    </div>
+    <div class="gesture"></div>
+  </div>
+  <figcaption><b>11. Viewer teks/kode</b><ul><li>Viewer lain: gambar (zoom tile untuk foto 200MP), PDF (PdfRenderer), video/audio lewat app sistem.</li><li>File besar (log 500 MB) di-load per halaman, tidak sekaligus.</li></ul></figcaption>
+</figure>
+
+</main>
+
+<!-- 12. DeX -->
+<figure class="wide">
+  <div class="dexwrap"><div class="dex">
+    <div class="titlebar"><svg class="i sm" style="color:var(--primary)"><use href="#folder"/></svg><b>nFile</b><span class="grow"></span><span class="wb"><svg class="i sm"><use href="#min"/></svg></span><span class="wb"><svg class="i sm"><use href="#max"/></svg></span><span class="wb"><svg class="i sm"><use href="#close"/></svg></span></div>
+    <div class="main">
+      <aside class="side">
+        <h5>Lokasi</h5>
+        <div><svg class="i"><use href="#home"/></svg>Beranda</div>
+        <div class="on"><svg class="i"><use href="#phone"/></svg>Internal</div>
+        <div><svg class="i"><use href="#usb"/></svg>USB · SanDisk</div>
+        <div><svg class="i"><use href="#shield"/></svg>Android/data</div>
+        <h5>Bookmark</h5>
+        <div><svg class="i"><use href="#star"/></svg>DCIM/Camera</div>
+        <div><svg class="i"><use href="#star"/></svg>Documents/Kantor</div>
+        <h5>Jaringan</h5>
+        <div><svg class="i"><use href="#server"/></svg>NAS Rumah</div>
+        <div><svg class="i"><use href="#lock"/></svg>VPS</div>
+        <div><svg class="i"><use href="#cloud"/></svg>Google Drive</div>
+        <h5>Alat</h5>
+        <div><svg class="i"><use href="#pie"/></svg>Analisis</div>
+        <div><svg class="i"><use href="#delete"/></svg>Sampah</div>
+      </aside>
+
+      <section class="pane active">
+        <div class="ptabs"><div class="ptab on"><svg class="i"><use href="#folder"/></svg>Download</div><div class="ptab"><svg class="i"><use href="#folder"/></svg>Camera</div><div class="ptab"><svg class="i"><use href="#add"/></svg></div></div>
+        <div class="tool"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="path">Internal <svg class="i sm"><use href="#chev"/></svg> <b>Download</b></div><button class="ib" aria-label="Cari"><svg class="i"><use href="#search"/></svg></button><button class="ib" aria-label="Tampilan"><svg class="i"><use href="#grid"/></svg></button></div>
+        <table>
+          <tr><th>Nama</th><th class="r">Ukuran</th><th>Diubah</th></tr>
+          <tr><td><span class="nm"><span class="ic"><svg class="i"><use href="#folder"/></svg></span>Telegram</span></td><td class="r">214 item</td><td>10/10 14.02</td></tr>
+          <tr><td><span class="nm"><span class="ic"><svg class="i"><use href="#folder"/></svg></span>Kuliah</span></td><td class="r">38 item</td><td>05/10 09.10</td></tr>
+          <tr class="sel"><td><span class="nm"><span class="ic img"><svg class="i"><use href="#image"/></svg></span>IMG_20261011_0832.jpg</span></td><td class="r">4,2 MB</td><td>11/10 08.32</td></tr>
+          <tr class="sel"><td><span class="nm"><span class="ic vid"><svg class="i"><use href="#movie"/></svg></span>rekaman-rapat.mp4</span></td><td class="r">1,1 GB</td><td>09/10 16.45</td></tr>
+          <tr><td><span class="nm"><span class="ic doc"><svg class="i"><use href="#file"/></svg></span>Laporan-Q3.pdf</span></td><td class="r">2,8 MB</td><td>08/10 11.20</td></tr>
+          <tr class="hover"><td><span class="nm"><span class="ic zip"><svg class="i"><use href="#zip"/></svg></span>skripsi-final.zip</span></td><td class="r">12,4 MB</td><td>07/10 22.03</td></tr>
+          <tr><td><span class="nm"><span class="ic apk"><svg class="i"><use href="#android"/></svg></span>nFile-0.1.0.apk</span></td><td class="r">9,6 MB</td><td>06/10 21.14</td></tr>
+          <tr><td><span class="nm"><span class="ic aud"><svg class="i"><use href="#music"/></svg></span>podcast-ep12.mp3</span></td><td class="r">48 MB</td><td>04/10 07.00</td></tr>
+          <tr><td><span class="nm"><span class="ic code"><svg class="i"><use href="#code"/></svg></span>config.json</span></td><td class="r">3 KB</td><td>02/10 13.37</td></tr>
+        </table>
+        <div class="menu" style="left:250px;top:250px">
+          <div><svg class="i"><use href="#file"/></svg>Buka<kbd>Enter</kbd></div>
+          <div class="hl"><svg class="i"><use href="#zip"/></svg>Kompres 2 item ke ZIP</div>
+          <hr>
+          <div><svg class="i"><use href="#copy"/></svg>Salin<kbd>Ctrl+C</kbd></div>
+          <div><svg class="i"><use href="#cut"/></svg>Potong<kbd>Ctrl+X</kbd></div>
+          <div><svg class="i"><use href="#columns"/></svg>Salin ke panel lain<kbd>F5</kbd></div>
+          <div><svg class="i"><use href="#edit"/></svg>Ganti nama<kbd>F2</kbd></div>
+          <hr>
+          <div><svg class="i"><use href="#info"/></svg>Properti<kbd>Alt+Enter</kbd></div>
+          <div style="color:var(--danger)"><svg class="i" style="color:inherit"><use href="#delete"/></svg>Hapus<kbd>Del</kbd></div>
+        </div>
+        <div class="foot"><span>2 dari 128 dipilih · 1,1 GB</span><span>108 GB kosong</span></div>
+      </section>
+
+      <section class="pane">
+        <div class="ptabs"><div class="ptab on"><svg class="i"><use href="#server"/></svg>NAS · media</div><div class="ptab"><svg class="i"><use href="#add"/></svg></div></div>
+        <div class="tool"><button class="ib" aria-label="Kembali"><svg class="i"><use href="#back"/></svg></button><div class="path">NAS Rumah <svg class="i sm"><use href="#chev"/></svg> media <svg class="i sm"><use href="#chev"/></svg> <b>Arsip</b></div><button class="ib" aria-label="Cari"><svg class="i"><use href="#search"/></svg></button></div>
+        <table>
+          <tr><th>Nama</th><th class="r">Ukuran</th><th>Diubah</th></tr>
+          <tr><td><span class="nm"><span class="ic"><svg class="i"><use href="#folder"/></svg></span>2024</span></td><td class="r">—</td><td>12/01 10.00</td></tr>
+          <tr class="drop"><td><span class="nm"><span class="ic"><svg class="i"><use href="#folder"/></svg></span>2026</span></td><td class="r">—</td><td>11/10 20.15</td></tr>
+          <tr><td><span class="nm"><span class="ic"><svg class="i"><use href="#folder"/></svg></span>Rapat</span></td><td class="r">—</td><td>03/09 08.44</td></tr>
+          <tr><td><span class="nm"><span class="ic vid"><svg class="i"><use href="#movie"/></svg></span>liburan-bali.mkv</span></td><td class="r">6,2 GB</td><td>21/07 19.30</td></tr>
+          <tr><td><span class="nm"><span class="ic zip"><svg class="i"><use href="#zip"/></svg></span>backup-hp-lama.tar.zst</span></td><td class="r">48 GB</td><td>02/05 23.11</td></tr>
+        </table>
+        <div class="ghost" style="left:90px;top:150px"><svg class="i sm"><use href="#copy"/></svg>Salin 2 item ke 2026</div>
+        <div class="foot"><span>SMB 3.1.1 · 112 MB/s</span><span>2,1 TB kosong</span></div>
+      </section>
+    </div>
+    <div class="statusbar"><span><kbd>Tab</kbd> ganti panel</span><span><kbd>Ctrl+T</kbd> tab baru</span><span><kbd>Ctrl+L</kbd> edit path</span><span><kbd>Ctrl+F</kbd> cari</span><span><kbd>Backspace</kbd> naik folder</span><span><kbd>Space</kbd> preview</span></div>
+  </div></div>
+  <figcaption><b>12. DeX / layar lebar (≥ 840dp)</b><ul><li>Layout ganti otomatis pakai WindowSizeClass. Layout yang sama dipakai untuk mode landscape di Fold dan tablet.</li><li>Dual pane dengan panel aktif bergaris biru. Drag-drop antar panel dan antar app (DragAndDropPermissions).</li><li>Klik kanan, shortcut keyboard ala Total Commander (F5 salin, F6 pindah), hover mouse, kolom tabel bisa di-sort.</li></ul></figcaption>
+</figure>
+
+<script>
+const root = document.documentElement;
+root.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+document.getElementById('themeBtn').onclick = () => root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+</script>
+</body>
+</html>

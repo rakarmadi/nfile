@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Any volume: /storage/emulated/0, USB OTG, SD card. -->
+    <root-path name="root" path="/" />
+</paths>

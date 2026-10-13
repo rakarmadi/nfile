@@ -1,0 +1,491 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package dev.raka.nfile.ui
+
+import android.content.pm.PackageManager
+import android.system.Os
+import android.system.OsConstants
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.raka.nfile.AppState
+import dev.raka.nfile.Dialog
+import dev.raka.nfile.Fmt
+import dev.raka.nfile.fs.Entry
+import dev.raka.nfile.Location
+import dev.raka.nfile.Section
+import dev.raka.nfile.fs.Archive
+import dev.raka.nfile.ops.Conflict
+import dev.raka.nfile.ops.Op
+import dev.raka.nfile.ops.OpStatus
+import dev.raka.nfile.ops.Ops
+import dev.raka.nfile.ops.Resolution
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+
+@Composable
+fun Dialogs(s: AppState) {
+    val close = { s.dialog = null }
+    when (val d = s.dialog) {
+        null -> {}
+        is Dialog.Rename -> NameDialog("Ganti nama", d.entry.name, d.entry.isDir, "Simpan", close) { name, _ ->
+            s.rename(d.entry, name); close()
+        }
+        is Dialog.Create -> NameDialog("Buat baru", "", true, "Buat", close, chooseKind = true) { name, folder ->
+            s.create(d.dir, name, folder); close()
+        }
+        is Dialog.EditPath -> PathDialog(s, close)
+        is Dialog.ConfirmDelete -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Hapus permanen ${d.paths.size} item?") },
+            text = { Text(if (d.conn != null) "Dihapus dari ${d.conn.name}. Tidak bisa dipulihkan." else "Tidak masuk Sampah dan tidak bisa dipulihkan.") },
+            confirmButton = {
+                TextButton(onClick = { Ops.enqueue(s.ctx, Op.Delete(d.paths, d.conn)); close() }) {
+                    Text("Hapus permanen", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("Batal") } },
+        )
+        is Dialog.EmptyTrash -> TrashEmptyDialog(s, close)
+        is Dialog.Props -> PropsSheet(s, d.entry, close)
+        is Dialog.Compress -> CompressDialog(s, d, close)
+        is Dialog.Password -> PasswordDialog(d, close)
+        is Dialog.EditConn -> ConnDialog(s, d, close)
+    }
+    if (s.showOps) OpsSheet { s.showOps = false }
+    val conflict by Ops.conflict.collectAsStateWithLifecycle()
+    conflict?.let { ConflictDialog(it) }
+}
+
+@Composable
+private fun CompressDialog(s: AppState, d: Dialog.Compress, onDismiss: () -> Unit) {
+    val first = File(d.paths[0])
+    val base = if (d.paths.size == 1) (if (first.isDirectory) first.name else first.nameWithoutExtension) else File(d.dir).name.ifEmpty { "Arsip" }
+    var name by remember { mutableStateOf(base) }
+    var sevenZ by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    val ok = name.isNotBlank() && '/' !in name
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kompres ${d.paths.size} item") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!sevenZ, { sevenZ = false }, { Text("ZIP") })
+                    FilterChip(sevenZ, { sevenZ = true }, { Text("7z") })
+                }
+                OutlinedTextField(
+                    name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nama") }, singleLine = true,
+                    suffix = { Text(if (sevenZ) ".7z" else ".zip") },
+                )
+                OutlinedTextField(
+                    password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password (opsional)") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    supportingText = { Text(if (sevenZ) "AES-256, nama file ikut dienkripsi" else "AES-256 (nama file tetap terlihat)") },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = ok, onClick = { s.compress(d.paths, d.dir, name.trim() + if (sevenZ) ".7z" else ".zip", password); onDismiss() }) { Text("Kompres") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+}
+
+@Composable
+private fun PasswordDialog(d: Dialog.Password, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val go = {
+        Archive.passwords[d.archive] = password
+        onDismiss()
+        d.then()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Password arsip") },
+        text = {
+            Column {
+                Text(d.archive.substringAfterLast('/'), Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    password, { password = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Password") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (password.isNotEmpty()) go() }),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = go, enabled = password.isNotEmpty()) { Text("Buka") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+/** Selects the base name (not the extension) so typing replaces just the name. */
+@Composable
+private fun NameDialog(
+    title: String, initial: String, isDir: Boolean, confirm: String, onDismiss: () -> Unit,
+    chooseKind: Boolean = false, onConfirm: (String, Boolean) -> Unit,
+) {
+    val baseEnd = if (isDir) initial.length else initial.lastIndexOf('.').takeIf { it > 0 } ?: initial.length
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, baseEnd))) }
+    var folder by remember { mutableStateOf(true) }
+    val focus = remember { FocusRequester() }
+    val name = value.text.trim()
+    val error = when {
+        name.isEmpty() -> null
+        '/' in name -> "Nama tidak boleh berisi /"
+        name == "." || name == ".." -> "Nama tidak valid"
+        else -> null
+    }
+    val ok = name.isNotEmpty() && error == null && name != initial
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                if (chooseKind) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(folder, { folder = true }, { Text("Folder") })
+                        FilterChip(!folder, { folder = false }, { Text("File") })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                OutlinedTextField(
+                    value, { value = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                    label = { Text("Nama") }, singleLine = true, isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (ok) onConfirm(name, folder) }),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(name, folder) }, enabled = ok) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+@Composable
+private fun PathDialog(s: AppState, onDismiss: () -> Unit) {
+    val initial = s.tab.dir ?: s.primary?.path ?: "/"
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    val go = { if (s.goToPath(value.text)) onDismiss() else error = "Folder tidak ditemukan" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Buka path") },
+        text = {
+            OutlinedTextField(
+                value, { value = it; error = null }, Modifier.fillMaxWidth().focusRequester(focus),
+                singleLine = true, isError = error != null, supportingText = error?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { go() }),
+            )
+        },
+        confirmButton = { TextButton(onClick = go) { Text("Buka") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+@Composable
+private fun TrashEmptyDialog(s: AppState, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kosongkan Sampah?") },
+        text = { Text("Semua item di Sampah dihapus permanen.") },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                val items = dev.raka.nfile.fs.TrashBin.list(s.volumes.map { it.path })
+                if (items.isNotEmpty()) Ops.enqueue(s.ctx, Op.Purge(items))
+            }) { Text("Kosongkan", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+}
+
+// ---------------- Properties ----------------
+
+private class Details(val size: String, val mode: String?, val hash: String?, val apk: String?)
+
+@Composable
+private fun PropsSheet(s: AppState, e: Entry, onDismiss: () -> Unit) {
+    val details by produceState<Details?>(null, e) { value = withContext(Dispatchers.IO) { details(s, e) } }
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                EntryIcon(e, false, 42.dp, onToggle = null)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(e.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    details?.apk?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Kv("Lokasi", e.parent)
+            Kv("Ukuran", details?.size ?: "Menghitung…")
+            Kv("Diubah", Fmt.dateFull(e.modified))
+            details?.mode?.let { Kv("Izin", it, mono = true) }
+            if (!e.isDir && details?.let { it.hash != null } != false) Kv("SHA-256", details?.hash ?: "Menghitung…", mono = true, onClick = details?.hash?.takeIf { it.length == 64 }?.let { h -> { s.copyPath(h) } })
+            Spacer(Modifier.height(8.dp))
+            val act = { f: () -> Unit -> { onDismiss(); f() } }
+            val open = { loc: Location -> act { s.section = Section.Files; s.navigate(s.tab, loc) } }
+            when {
+                e.ext == "apk" -> {
+                    SheetAction(Icons.Filled.InstallMobile, "Install", act { Intents.install(s.activity, e.path) })
+                    SheetAction(Icons.Filled.FolderZip, "Lihat isi APK", open(Location.Archive(e.path, "")))
+                }
+                e.ext in Archive.EXTS -> SheetAction(Icons.Filled.FolderZip, "Lihat isi", open(Location.Archive(e.path, "")))
+            }
+            if (e.ext in Archive.OPEN) SheetAction(Icons.Filled.Unarchive, "Ekstrak di sini", act { s.extractHere(e.path) })
+            SheetAction(Icons.Filled.FolderZip, "Kompres", act { s.dialog = Dialog.Compress(listOf(e.path), e.parent) })
+            if (!e.isDir) {
+                SheetAction(Icons.AutoMirrored.Filled.OpenInNew, "Buka dengan…", act { Intents.view(s.activity, e.path, chooser = true) })
+                SheetAction(Icons.Filled.Share, "Bagikan", act { Intents.share(s.activity, listOf(e)) })
+            } else {
+                val marked = e.path in s.bookmarks
+                SheetAction(if (marked) Icons.Filled.Star else Icons.Filled.StarBorder, if (marked) "Hapus bookmark" else "Bookmark", act { s.toggleBookmark(e.path) })
+            }
+            SheetAction(Icons.Filled.Edit, "Ganti nama", act { s.dialog = Dialog.Rename(e) })
+            SheetAction(Icons.Filled.ContentCopy, "Salin", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), false) })
+            SheetAction(Icons.Filled.ContentCut, "Pindah", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), true) })
+            SheetAction(Icons.Filled.ContentCopy, "Salin path", act { s.copyPath(e.path) })
+            SheetAction(Icons.Filled.Delete, "Hapus", act { s.trash(listOf(e.path)) })
+        }
+    }
+}
+
+@Composable
+private fun Kv(key: String, value: String, mono: Boolean = false, onClick: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text(key, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontFamily = if (mono) FontFamily.Monospace else null)
+    }
+}
+
+@Composable
+private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(icon, null) },
+        modifier = Modifier.clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    )
+}
+
+private const val HASH_LIMIT = 2_000_000_000L
+
+private fun details(s: AppState, e: Entry): Details {
+    // The app cannot read these; show what the shell listing gave.
+    if (dev.raka.nfile.priv.Priv.restricted(e.path, s.volumes)) return Details(if (e.isDir) "—" else Fmt.size(e.size), null, null, null)
+    val f = File(e.path)
+    val size = if (e.isDir) {
+        var bytes = 0L
+        var files = 0
+        var dirs = 0
+        f.walkTopDown().forEach { if (it.isFile) { bytes += it.length(); files++ } else if (it != f) dirs++ }
+        "${Fmt.size(bytes)} · ${Fmt.count(files)} file, ${Fmt.count(dirs)} folder"
+    } else {
+        "${Fmt.size(e.size)} (${Fmt.count(e.size)} byte)"
+    }
+    val mode = runCatching { Os.stat(e.path) }.getOrNull()?.let { st -> "${modeString(st.st_mode)} uid ${st.st_uid}" }
+    val hash = when {
+        e.isDir -> null
+        e.size > HASH_LIMIT -> "Terlalu besar (> 2 GB)"
+        else -> runCatching { sha256(f) }.getOrElse { "Gagal: ${it.message}" }
+    }
+    val apk = if (kindOf(e) == Kind.Apk) apkInfo(s, e.path) else null
+    return Details(size, mode, hash, apk)
+}
+
+private fun sha256(f: File): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    val buf = ByteArray(1 shl 20)
+    FileInputStream(f).use { input -> while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) } }
+    return md.digest().joinToString("") { "%02x".format(it) }
+}
+
+private fun modeString(m: Int): String {
+    val type = when {
+        OsConstants.S_ISDIR(m) -> 'd'
+        OsConstants.S_ISLNK(m) -> 'l'
+        else -> '-'
+    }
+    val bits = "rwxrwxrwx"
+    return type + bits.indices.joinToString("") { i -> if (m and (1 shl (8 - i)) != 0) bits[i].toString() else "-" }
+}
+
+/** "dev.raka.nfile · v0.1.0 · terpasang, signature cocok" */
+private fun apkInfo(s: AppState, path: String): String? {
+    val pm = s.ctx.packageManager
+    val flags = PackageManager.GET_SIGNING_CERTIFICATES
+    val info = pm.getPackageArchiveInfo(path, flags) ?: return null
+    val base = "${info.packageName} · v${info.versionName} (${info.longVersionCode})"
+    val installed = runCatching { pm.getPackageInfo(info.packageName, flags) }.getOrNull() ?: return "$base · belum terpasang"
+    val a = info.signingInfo?.apkContentsSigners?.toSet()
+    val b = installed.signingInfo?.apkContentsSigners?.toSet()
+    val sig = if (a != null && a == b) "signature cocok" else "signature BEDA"
+    return "$base · terpasang v${installed.versionName}, $sig"
+}
+
+// ---------------- Operations ----------------
+
+@Composable
+fun OpsStrip(s: AppState) {
+    val ops by Ops.status.collectAsStateWithLifecycle()
+    val op = ops.firstOrNull() ?: return
+    Surface(Modifier.fillMaxWidth().clickable { s.showOps = true }, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row {
+                Text(op.title + if (ops.size > 1) " (+${ops.size - 1})" else "", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (op.queued) "Antre" else if (op.paused) "Dijeda" else "${(op.fraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+            }
+            LinearProgressIndicator({ op.fraction }, Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun OpsSheet(onDismiss: () -> Unit) {
+    val ops by Ops.status.collectAsStateWithLifecycle()
+    LaunchedEffect(ops.isEmpty()) { if (ops.isEmpty()) onDismiss() }
+    ModalBottomSheet(onDismiss) {
+        Text("Operasi berjalan", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
+        Text("Tetap jalan di background lewat notifikasi.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ops.forEach { OpCard(it) }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun OpCard(op: OpStatus) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(op.title, style = MaterialTheme.typography.titleSmall)
+                    if (op.detail.isNotEmpty()) Text(op.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!op.queued && op.pausable) {
+                    IconButton(onClick = { Ops.togglePause(op.id) }) {
+                        Icon(if (op.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (op.paused) "Lanjut" else "Jeda")
+                    }
+                }
+                IconButton(onClick = { Ops.cancel(op.id) }) { Icon(Icons.Filled.Close, "Batalkan") }
+            }
+            if (op.queued) {
+                Text("Antre · menunggu operasi lain di penyimpanan yang sama", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                LinearProgressIndicator({ op.fraction }, Modifier.fillMaxWidth().padding(end = 8.dp, top = 4.dp, bottom = 6.dp))
+                Row(Modifier.padding(end = 8.dp)) {
+                    Text(
+                        (if (op.bytes) "${Fmt.size(op.done)} / ${Fmt.size(op.total)}" else "${op.done} / ${op.total}") + " · ${op.current}",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (op.bytes && !op.paused) Text("${Fmt.size(op.speed)}/dtk", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConflictDialog(c: Conflict) {
+    var all by remember(c) { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(if (c.merge) "Folder “${c.name}” sudah ada" else "“${c.name}” sudah ada") },
+        text = {
+            Column {
+                if (c.merge) {
+                    Text("Gabungkan isi folder? File dengan nama sama akan ditanyakan lagi.")
+                } else {
+                    Text("Tujuan: ${Fmt.size(c.dstSize)} · ${Fmt.dateFull(c.dstModified)}")
+                    Text("Sumber: ${Fmt.size(c.srcSize)} · ${Fmt.dateFull(c.srcModified)}")
+                }
+                Row(Modifier.padding(top = 8.dp).clickable { all = !all }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(all, { all = it })
+                    Text("Terapkan ke semua konflik")
+                }
+            }
+        },
+        confirmButton = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { c.answer(Resolution.Overwrite, all) }, Modifier.fillMaxWidth()) { Text(if (c.merge) "Gabung" else "Timpa") }
+                OutlinedButton(onClick = { c.answer(Resolution.Rename, all) }, Modifier.fillMaxWidth()) { Text("Ganti nama") }
+                OutlinedButton(onClick = { c.answer(Resolution.Skip, all) }, Modifier.fillMaxWidth()) { Text("Lewati") }
+            }
+        },
+    )
+}

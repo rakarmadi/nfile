@@ -1,0 +1,74 @@
+package dev.raka.nfile
+
+import android.content.Context
+import dev.raka.nfile.fs.Sort
+import dev.raka.nfile.fs.SortBy
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToLong
+
+object Fmt {
+    private val ID = Locale.forLanguageTag("id")
+    private val time = DateTimeFormatter.ofPattern("HH.mm", ID)
+    private val dayMonth = DateTimeFormatter.ofPattern("d MMM", ID)
+    private val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy", ID)
+    private val full = DateTimeFormatter.ofPattern("d MMM yyyy, HH.mm", ID)
+    private val short = DateTimeFormatter.ofPattern("dd/MM/yy HH.mm", ID)
+    private val units = arrayOf("KB", "MB", "GB", "TB")
+
+    /** Decimal units, like One UI's storage screen: "4,2 MB". */
+    fun size(b: Long): String {
+        if (b < 1000) return "$b B"
+        var v = b / 1000.0
+        var i = 0
+        while (v >= 1000 && i < units.lastIndex) { v /= 1000; i++ }
+        return if (v >= 100) "${v.roundToLong()} ${units[i]}" else String.format(ID, "%.1f %s", v, units[i])
+    }
+
+    fun count(n: Number): String = NumberFormat.getIntegerInstance(ID).format(n)
+
+    /** "08.32", "kemarin 08.32", "9 Okt", "9 Okt 2025". */
+    fun date(ms: Long): String {
+        val t = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+        val today = LocalDate.now()
+        val d = t.toLocalDate()
+        return when {
+            d == today -> time.format(t)
+            d == today.minusDays(1) -> "kemarin " + time.format(t)
+            d.year == today.year -> dayMonth.format(t)
+            else -> dayMonthYear.format(t)
+        }
+    }
+
+    fun dateFull(ms: Long): String = full.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+    fun dateShort(ms: Long): String = short.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+}
+
+class Prefs(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("nfile", Context.MODE_PRIVATE)
+
+    var sort: Sort
+        get() = Sort(SortBy.entries.getOrElse(sp.getInt("sortBy", 0)) { SortBy.Name }, sp.getBoolean("sortDesc", false))
+        set(v) = sp.edit().putInt("sortBy", v.by.ordinal).putBoolean("sortDesc", v.desc).apply()
+
+    var showHidden: Boolean
+        get() = sp.getBoolean("showHidden", false)
+        set(v) = sp.edit().putBoolean("showHidden", v).apply()
+
+    /** Ordered; NUL-separated because paths may contain any other character. */
+    var bookmarks: List<String>
+        get() = sp.getString("bookmarks", null)?.split('\u0000')?.filter { it.isNotEmpty() } ?: emptyList()
+        set(v) = sp.edit().putString("bookmarks", v.joinToString("\u0000")).apply()
+
+    var askedNotifications: Boolean
+        get() = sp.getBoolean("askedNotif", false)
+        set(v) = sp.edit().putBoolean("askedNotif", v).apply()
+
+    var root: Boolean
+        get() = sp.getBoolean("root", false)
+        set(v) = sp.edit().putBoolean("root", v).apply()
+}
