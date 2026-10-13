@@ -87,3 +87,7 @@ Jaringan → Tambah: SMB (wajib nama share), SFTP, FTP, FTPS, WebDAV. Tombol **T
 1. Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts`, tambah entri di `CHANGELOG.md`.
 2. `./gradlew :app:testDebugUnitTest :app:assembleRelease`
 3. Unggah `app-release.apk` sebagai `nfile-<versi>.apk` ke GitHub Releases, isi catatan dari `CHANGELOG.md`.
+
+## Lisensi
+
+Kode nFile: MIT (`LICENSE`). Komponen pihak ketiga punya lisensinya sendiri, lihat `app/src/main/assets/licenses.txt`.
