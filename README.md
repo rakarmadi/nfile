@@ -1,6 +1,8 @@
 # nFile
 
-File manager Android untuk Galaxy S26 (arm64, sideload). Kotlin + Compose + Material 3, `minSdk 30`, `targetSdk 36`.
+An Android file manager optimized for Galaxy S26 (arm64, sideload). Built with Kotlin, Compose, and Material 3. Requires Android 11+ (`minSdk 30`, `targetSdk 36`).
+
+The app UI is currently in Indonesian. UI labels below match the app; repository documentation is in English.
 
 ## Build
 
@@ -9,9 +11,9 @@ File manager Android untuk Galaxy S26 (arm64, sideload). Kotlin + Compose + Mate
 ./gradlew :app:testDebugUnitTest
 ```
 
-Build pertama menjalankan `native/build-7zz.sh` (lewat task `build7zz`): 7-Zip 26.04 dikompilasi dengan NDK jadi `app/src/main/jniLibs/<abi>/lib7zz.so` (16 KB page-aligned). Release hanya `arm64-v8a`; debug ikut `x86_64` untuk emulator.
+The first build runs `native/build-7zz.sh` through the `build7zz` task. It compiles 7-Zip 26.04 with the NDK into `app/src/main/jniLibs/<abi>/lib7zz.so` with 16 KB page alignment. Release builds include only `arm64-v8a`; debug builds also include `x86_64` for emulators.
 
-Release signing membaca `local.properties` (gitignored):
+Release signing reads these settings from `local.properties` (excluded from Git):
 
 ```properties
 nfile.keystore=nfile-release.jks
@@ -20,74 +22,74 @@ nfile.key.alias=nfile
 nfile.key.password=...
 ```
 
-Backup `nfile-release.jks` dan `local.properties`. Kalau key hilang, user harus uninstall dulu sebelum bisa update.
+Back up `nfile-release.jks` and `local.properties`. Losing the signing key prevents updates over existing installations; users would need to uninstall first.
 
 ## Baseline Profile
 
 ```sh
 ANDROID_SERIAL=<device> ./gradlew :app:generateReleaseBaselineProfile
-# di emulator x86_64:
+# On an x86_64 emulator:
 ANDROID_SERIAL=emulator-5554 ./gradlew -Pnfile.emulator :app:generateReleaseBaselineProfile
 ```
 
-Hasilnya masuk `app/src/release/generated/baselineProfiles/` dan ikut ter-commit. Jalankan ulang setelah perubahan besar di UI. Uninstall dulu nFile yang ditandatangani key lain di device itu.
+Generated profiles are stored in `app/src/release/generated/baselineProfiles/` and committed to Git. Regenerate them after major UI changes. If the device has an nFile installation signed with a different key, uninstall it first.
 
-## Struktur
+## Project structure
 
-- `fs/` — listing lokal, volume, kategori + pencarian nama via MediaStore, arsip lewat 7zz (`SevenZip`, `Archive`), pencarian isi, analisis penyimpanan, Sampah per volume
-- `priv/` — Shizuku (user service sebagai shell) dan root (`su`) untuk Android/data, Android/obb, dan `/`
-- `net/` — `RemoteFs` (SMB/smbj, SFTP/JSch, FTP+FTPS/commons-net, WebDAV/OkHttp, plus `LocalStore`), koneksi tersimpan (password dienkripsi Android Keystore), FTP server (Apache FtpServer)
-- `ops/` — antrean operasi (salin/pindah/hapus/impor/ekstrak/kompres), foreground service
-- `ui/` — layar HP (bottom nav 4 tab) dan layar lebar ≥ 840dp (sidebar + dual pane, DeX); viewer gambar/teks/PDF; pencarian; analisis
-- `mockup/index.html` — mockup desain semua tahap
+- `fs/` — local listings, storage volumes, categories and filename search through MediaStore, archives through 7zz (`SevenZip`, `Archive`), content search, storage analysis, and per-volume trash
+- `priv/` — Shizuku (user service running as shell) and root (`su`) access to Android/data, Android/obb, and `/`
+- `net/` — `RemoteFs` (SMB/smbj, SFTP/JSch, FTP+FTPS/commons-net, WebDAV/OkHttp, plus `LocalStore`), saved connections with Android Keystore-encrypted passwords, and an FTP server (Apache FtpServer)
+- `ops/` — operation queue (copy/move/delete/import/extract/compress) and foreground service
+- `ui/` — phone layout with four navigation tabs; wide layout at ≥ 840dp with a sidebar and dual panes for DeX; image/text/PDF viewers; search and analysis
+- `mockup/index.html` — UI design mockup covering all planned stages
 
-## Shortcut keyboard (DeX)
+## Keyboard shortcuts (DeX)
 
-| Tombol | Aksi |
+| Key | Action |
 |---|---|
-| Tab / Ctrl+Tab | ganti panel / ganti tab |
-| Ctrl+T / Ctrl+W | tab baru / tutup tab |
-| Ctrl+L / Ctrl+F | ketik path / cari |
-| F2 / F5 / F6 / F7 | ganti nama / salin ke panel lain / pindah ke panel lain / baru |
-| Del / Shift+Del | ke Sampah / hapus permanen |
-| Ctrl+A / C / X / V | pilih semua / salin / potong / tempel |
-| Backspace / Alt+↑ / Alt+← | naik folder / naik folder / kembali |
-| Enter / Alt+Enter / Space | buka / properti / tandai |
+| Tab / Ctrl+Tab | Switch pane / switch tab |
+| Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+L / Ctrl+F | Enter path / search |
+| F2 / F5 / F6 / F7 | Rename / copy to other pane / move to other pane / create |
+| Del / Shift+Del | Move to trash / delete permanently |
+| Ctrl+A / C / X / V | Select all / copy / cut / paste |
+| Backspace / Alt+↑ / Alt+← | Parent folder / parent folder / back |
+| Enter / Alt+Enter / Space | Open / properties / toggle selection |
 
-Pencarian nama memakai MediaStore: di Android 11+ semua tulisan ke `/storage` lewat FUSE, jadi index-nya selalu terbaru tanpa index sendiri.
+Filename search uses MediaStore rather than maintaining a separate index. On Android 11+, storage writes pass through FUSE, which integrates with MediaStore indexing.
 
-## Arsip
+## Archives
 
-Dibuka seperti folder: 7z, ZIP (termasuk AES), RAR/RAR5, tar, gz, bz2, xz, zstd, iso, cab, dan APK/JAR (lihat isi). `.tar.gz`/`.tar.zst` tampil sebagai satu file `.tar` di dalamnya; buka lagi untuk isinya. Kompres ke ZIP atau 7z, opsional password AES-256. Password arsip hanya disimpan di memori selama app berjalan.
+Browse archives like folders: 7z, ZIP (including AES), RAR/RAR5, tar, gz, bz2, xz, zstd, iso, cab, and APK/JAR contents. A `.tar.gz` or `.tar.zst` opens as a single `.tar` file; open that file to browse its contents. Create ZIP or 7z archives with optional AES-256 password protection. Archive passwords stay in memory only while the app is running.
 
-## Android/data, Android/obb, root
+## Android/data, Android/obb, and root
 
-- **Shizuku**: install Shizuku, jalankan (wireless debugging atau adb), lalu Alat → Shizuku → izinkan.
-- **Root**: Alat → Root. Aktif hanya kalau `su` benar-benar memberi uid 0.
+- **Shizuku**: install and start Shizuku through wireless debugging or adb, then open **Alat → Shizuku** and grant permission.
+- **Root**: open **Alat → Root**. Root access activates only if `su` grants UID 0.
 
-Di folder ini tidak ada Sampah: hapus selalu permanen dan selalu minta konfirmasi. Konflik nama saat salin otomatis jadi `nama (1)`.
+These locations have no trash: deletion is always permanent and requires confirmation. Copy conflicts automatically use a numbered name such as `name (1)`.
 
-## Jaringan
+## Networking
 
-Jaringan → Tambah: SMB (wajib nama share), SFTP, FTP, FTPS, WebDAV. Tombol **Tes** mencoba login + listing tanpa menyimpan. Server tampil di sidebar layar lebar; F5/F6 bekerja antar HP ↔ server ↔ server.
+Open **Jaringan → Tambah** to add SMB (share name required), SFTP, FTP, FTPS, or WebDAV connections. **Tes** checks login and directory listing without saving. Servers appear in the wide-layout sidebar; F5/F6 work between the phone and servers, or between two servers.
 
-- Salin/pindah lintas tujuan lewat antrean operasi yang sama (dialog konflik, jeda, batal). Pindah menghapus sumber hanya setelah file sampai.
-- Hapus di server selalu permanen dan minta konfirmasi.
-- Buka file dari server = unduh ke cache dulu, lalu dibuka.
-- SFTP: kunci host disimpan saat koneksi pertama (`files/known_hosts`); kalau berubah, koneksi ditolak. Login password saja.
-- Deteksi otomatis: SMB/SFTP yang mengumumkan diri lewat mDNS (Samba, NAS, macOS). PC Windows ditambah manual lewat IP.
-- **FTP server**: Jaringan → Bagikan HP ke PC. `ftp://<IP-HP>:2121`, user `nfile`, password acak per instalasi, port pasif 2122–2130. Tidak terenkripsi; matikan setelah dipakai.
+- Cross-source copy/move uses the same operation queue, with conflict handling, pause, and cancel. Moving deletes the source only after the file reaches its destination.
+- Server deletion is always permanent and requires confirmation.
+- Opening a remote file downloads it to the cache before opening it.
+- SFTP saves the host key on first connection (`files/known_hosts`) and rejects changed keys. Only password login is supported.
+- Automatic discovery finds SMB/SFTP servers advertising through mDNS (Samba, NAS, macOS). Add Windows PCs manually by IP address.
+- **FTP server**: open **Jaringan → Bagikan HP ke PC**. Connect to `ftp://<phone-IP>:2121` with username `nfile` and the password generated per installation. Passive ports: 2122–2130. Traffic is not encrypted; turn the server off after use.
 
-## Lisensi pihak ketiga
+## Third-party licenses
 
-`app/src/main/assets/licenses.txt` berisi daftar komponen, semua NOTICE Apache, dan teks lisensi lengkap (Apache 2.0, MIT, BSD/ISC, Bouncy Castle, 7-Zip + LGPL 2.1). Ditampilkan di Alat → Lisensi open source. File `META-INF/LICENSE*`/`NOTICE*` dari jar dibuang saat packaging karena path-nya bentrok; isinya sudah ada di file itu. **Perbarui file ini setiap kali menambah atau menaikkan versi dependency.**
+`app/src/main/assets/licenses.txt` contains component details, Apache NOTICE content, and license texts (Apache 2.0, MIT, BSD/ISC, Bouncy Castle, and 7-Zip with LGPL 2.1). View it through **Alat → Lisensi open source**. Dependency `META-INF/LICENSE*` and `NOTICE*` files are excluded during packaging because their paths conflict; their content is included in the asset instead. **Update this asset whenever dependencies are added or upgraded.**
 
-## Rilis
+## Releases
 
-1. Naikkan `versionCode` dan `versionName` di `app/build.gradle.kts`, tambah entri di `CHANGELOG.md`.
-2. `./gradlew :app:testDebugUnitTest :app:assembleRelease`
-3. Unggah `app-release.apk` sebagai `nfile-<versi>.apk` ke GitHub Releases, isi catatan dari `CHANGELOG.md`.
+1. Increment `versionCode` and `versionName` in `app/build.gradle.kts`, then add an entry to `CHANGELOG.md`.
+2. Run `./gradlew :app:testDebugUnitTest :app:assembleRelease`.
+3. Upload `app-release.apk` as `nfile-<version>.apk` to GitHub Releases and use the corresponding notes from `CHANGELOG.md`.
 
-## Lisensi
+## License
 
-Kode nFile: MIT (`LICENSE`). Komponen pihak ketiga punya lisensinya sendiri, lihat `app/src/main/assets/licenses.txt`.
+nFile's own code is licensed under MIT (`LICENSE`). Third-party components retain their own licenses; see `app/src/main/assets/licenses.txt`.

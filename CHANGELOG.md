@@ -1,32 +1,33 @@
-# Catatan rilis
+# Changelog
 
 ## 0.1.0-beta — 2026-10-13
 
-Rilis beta pertama. Sideload, khusus arm64 (dioptimalkan untuk Galaxy S26), Android 11+.
+First beta release. Sideload distribution, arm64 only, optimized for Galaxy S26. Requires Android 11+.
 
-### Ada di versi ini
+### Included
 
-- **File**: browse, salin/pindah/ganti nama/hapus lewat antrean di background (jeda, batal, dialog konflik), mode pilih, tab, bookmark, file tersembunyi.
-- **Sampah**: hapus masuk Sampah per penyimpanan, bisa diurungkan, dibersihkan otomatis setelah 30 hari.
-- **Layar lebar & DeX**: sidebar + dua panel, klik kanan, drag-drop, shortcut ala Total Commander (F2/F5/F6/F7, Ctrl+C/X/V, Tab).
-- **Viewer bawaan**: gambar (geser, zoom), teks/kode (file besar, syntax highlight, edit ≤ 1 MB), PDF.
-- **Pencarian**: nama file (MediaStore, instan) dan isi file teks.
-- **Analisis penyimpanan**: folder terbesar, file besar, duplikat, unduhan lama.
-- **Arsip** (7-Zip 26.04): buka seperti folder dan ekstrak 7z, ZIP (termasuk AES), RAR/RAR5, tar, gz, bz2, xz, zstd, iso; kompres ke ZIP/7z dengan password opsional.
-- **Akses sistem**: Android/data dan Android/obb lewat Shizuku; seluruh sistem lewat root.
-- **Jaringan**: SMB, SFTP, FTP, FTPS, WebDAV; salin antar HP dan server, termasuk server ke server; deteksi SMB/SFTP lewat mDNS.
-- **FTP server**: bagikan penyimpanan internal ke PC di Wi-Fi yang sama.
+- **Files**: browse, copy, move, rename, and delete through a background operation queue with pause, cancel, and conflict dialogs; selection mode, tabs, bookmarks, and hidden files.
+- **Trash**: per-volume trash with undo and automatic cleanup after 30 days.
+- **Wide screens and DeX**: sidebar, dual panes, context menus, drag-and-drop, and Total Commander-style shortcuts (F2/F5/F6/F7, Ctrl+C/X/V, Tab).
+- **Built-in viewers**: images with pan and zoom, text/code with large-file support and syntax highlighting (editing up to 1 MB), and PDF.
+- **Search**: filenames through MediaStore and text file contents.
+- **Storage analysis**: largest folders, large files, duplicates, and old downloads.
+- **Archives** (7-Zip 26.04): browse and extract 7z, ZIP (including AES), RAR/RAR5, tar, gz, bz2, xz, zstd, and iso; create ZIP/7z archives with optional passwords.
+- **System access**: Android/data and Android/obb through Shizuku; system-wide access through root.
+- **Networking**: SMB, SFTP, FTP, FTPS, and WebDAV; transfers between the phone and servers, including server-to-server transfers; SMB/SFTP discovery through mDNS.
+- **FTP server**: share internal storage with a PC on the same Wi-Fi network.
 
-### Belum ada
+### Not yet supported
 
-- Cloud (Google Drive, OneDrive, Dropbox): tahap berikutnya.
-- Streaming video dari server (file diunduh dulu sebelum dibuka).
-- Login SFTP dengan private key.
+- Cloud storage (Google Drive, OneDrive, Dropbox): planned for the next stage.
+- Video streaming from servers: files are downloaded before opening.
+- SFTP private-key login.
+- English app UI: the app currently uses Indonesian.
 
-### Belum diuji di perangkat asli
+### Not yet tested on physical devices
 
-Root, FTPS, WebDAV lewat HTTPS, deteksi mDNS, klik kanan dan drag-drop di DeX. Laporkan kalau ada yang tidak jalan.
+Root, FTPS, WebDAV over HTTPS, mDNS discovery, and DeX context menus and drag-and-drop. Please report issues if these features do not work.
 
-### Instal
+### Installation
 
-Unduh `nfile-0.1.0-beta.apk`, izinkan instal dari sumber tidak dikenal, lalu beri izin "Akses semua file" saat pertama dibuka. Update berikutnya ditandatangani dengan kunci yang sama, jadi bisa dipasang di atas versi ini (cocok untuk Obtainium).
+Download `nfile-0.1.0-beta.apk`, allow installation from this source, then grant "All files access" ("Akses semua file") on first launch. Updates signed with the same key can be installed over this version. GitHub Releases can be tracked through Obtainium.
