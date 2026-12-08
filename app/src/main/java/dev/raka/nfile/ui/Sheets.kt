@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -56,9 +58,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +92,11 @@ import dev.raka.nfile.ops.Op
 import dev.raka.nfile.ops.OpStatus
 import dev.raka.nfile.ops.Ops
 import dev.raka.nfile.ops.Resolution
+import dev.raka.nfile.net.Updater
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -122,6 +130,7 @@ fun Dialogs(s: AppState) {
         is Dialog.Compress -> CompressDialog(s, d, close)
         is Dialog.Password -> PasswordDialog(d, close)
         is Dialog.EditConn -> ConnDialog(s, d, close)
+        is Dialog.Update -> UpdateDialog(s, d.release, close)
     }
     if (s.showOps) OpsSheet { s.showOps = false }
     val conflict by Ops.conflict.collectAsStateWithLifecycle()
@@ -507,5 +516,86 @@ private fun ConflictDialog(c: Conflict) {
                 }
             }
         },
+    )
+}
+
+@Composable
+private fun UpdateDialog(s: AppState, release: Updater.Release, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
+    var done by remember { mutableLongStateOf(0L) }
+    var total by remember { mutableLongStateOf(release.apkSize) }
+    var apk by remember { mutableStateOf<File?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val downloading = downloadJob?.isActive == true
+    val cancelAndDismiss = {
+        downloadJob?.cancel()
+        onDismiss()
+    }
+    AlertDialog(
+        onDismissRequest = cancelAndDismiss,
+        title = { Text(release.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    buildString {
+                        append("v${release.version}")
+                        if (release.apkSize > 0) append(" · ${Fmt.size(release.apkSize)}")
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (release.notes.isNotEmpty()) {
+                    Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                        Text(release.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (downloading) {
+                    if (total > 0) {
+                        LinearProgressIndicator({ (done.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+                        Text(
+                            if (done >= total) "Verifying signature…" else "${Fmt.size(done)} / ${Fmt.size(total)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Downloading… ${Fmt.size(done)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else if (apk != null) {
+                    Text("Verified and ready to install.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            val ready = apk
+            when {
+                downloading -> {}
+                ready != null -> Button(onClick = { Intents.install(s.activity, ready.path) }) { Text("Install") }
+                else -> Button(onClick = {
+                    error = null
+                    done = 0L
+                    total = release.apkSize
+                    downloadJob = scope.launch {
+                        try {
+                            val file = Updater.downloadAndVerify(s.ctx, release) { d, t ->
+                                done = d
+                                if (t > 0) total = t
+                            }
+                            apk = file
+                            Intents.install(s.activity, file.path)
+                        } catch (_: CancellationException) {
+                            // User cancelled.
+                        } catch (e: Exception) {
+                            error = e.message ?: "Update failed"
+                        } finally {
+                            downloadJob = null
+                        }
+                    }
+                }) { Text("Download & install") }
+            }
+        },
+        dismissButton = { TextButton(onClick = cancelAndDismiss) { Text(if (downloading) "Cancel" else "Close") } },
     )
 }

@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +84,13 @@ private fun PhoneLayout(s: AppState) {
                             NavigationBarItem(
                                 selected = s.section == section,
                                 onClick = { if (section == Section.Tools && s.section == Section.Tools) s.tools = ToolsPage.Menu; s.section = section },
-                                icon = { Icon(icon, null) },
+                                icon = {
+                                    if (section == Section.Tools && s.availableUpdate != null) {
+                                        BadgedBox(badge = { Badge() }) { Icon(icon, null) }
+                                    } else {
+                                        Icon(icon, null)
+                                    }
+                                },
                                 label = { Text(label) },
                             )
                         }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,11 +42,13 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -307,10 +310,25 @@ fun ToolsScreen(s: AppState, showTopBar: Boolean = true) {
                 trailingContent = { Switch(s.showHidden, { s.toggleHidden() }) },
                 modifier = Modifier.clickable { s.toggleHidden() },
             )
+            val update = s.availableUpdate
             ListItem(
-                headlineContent = { Text("Version") },
-                supportingContent = { Text(s.ctx.packageManager.getPackageInfo(s.ctx.packageName, 0).versionName ?: "") },
-                leadingContent = { IconBadge(Icons.Filled.Info) },
+                headlineContent = { Text(if (update != null) "Update available" else "Version") },
+                supportingContent = {
+                    Text(
+                        when {
+                            s.checkingUpdate -> "Checking for updates…"
+                            update != null -> "v${update.version} available (installed ${s.appVersion}) · tap to download"
+                            s.updateCheckedUpToDate -> "${s.appVersion} · Up to date"
+                            else -> "${s.appVersion} · Tap to check for updates"
+                        },
+                        color = if (update != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    )
+                },
+                leadingContent = { IconBadge(if (update != null) Icons.Filled.SystemUpdate else Icons.Filled.Info) },
+                trailingContent = if (s.checkingUpdate) {
+                    { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                } else null,
+                modifier = Modifier.clickable(enabled = !s.checkingUpdate) { s.checkForUpdates(manual = true) },
             )
             ListItem(
                 headlineContent = { Text("Open source licenses") },
@@ -487,7 +505,12 @@ fun Sidebar(s: AppState, modifier: Modifier = Modifier) {
                 s.section = Section.Tools; s.analyzerStack.clear(); s.tools = ToolsPage.Analyzer
             }
             SideItem(Icons.Filled.Delete, "Trash", s.section == Section.Tools && s.tools == ToolsPage.Trash) { s.section = Section.Tools; s.tools = ToolsPage.Trash }
-            SideItem(Icons.Filled.Tune, "Tools & settings", s.section == Section.Tools && s.tools == ToolsPage.Menu) { s.section = Section.Tools; s.tools = ToolsPage.Menu }
+            SideItem(
+                Icons.Filled.Tune,
+                "Tools & settings",
+                s.section == Section.Tools && s.tools == ToolsPage.Menu,
+                badge = s.availableUpdate != null,
+            ) { s.section = Section.Tools; s.tools = ToolsPage.Menu }
         }
     }
 }
@@ -501,7 +524,7 @@ private fun SideHeader(text: String) {
 }
 
 @Composable
-private fun SideItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SideItem(icon: ImageVector, label: String, selected: Boolean, badge: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selected) cs.primaryContainer else Color.Transparent)
@@ -510,9 +533,10 @@ private fun SideItem(icon: ImageVector, label: String, selected: Boolean, onClic
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant)
         Text(
-            label, Modifier.padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            label, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else null,
             color = if (selected) cs.onPrimaryContainer else cs.onSurface,
         )
+        if (badge) Box(Modifier.size(8.dp).clip(CircleShape).background(cs.primary))
     }
 }

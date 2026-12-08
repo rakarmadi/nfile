@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.2-beta — 2026-12-08
 
 - **Networking**: S3-compatible storage (AWS S3, MinIO, Cloudflare R2). Endpoint in host, access key in user, secret key in password, `bucket[/prefix]` in root; path-style requests, HTTPS toggle.
+- **In-app updates**: check GitHub Releases from **Tools → Version** (plus a quiet daily check), download the APK over HTTPS, verify SHA-256 and signing certificate match, and hand off directly to Android's package installer.
+- **UI & usability**: confirm single-item permanent delete in Trash; default conflict "Apply to all" off and keep file overwrite non-primary; fix dark-mode text editor caret, `ImageViewer` top insets/overflow, scrollable Tools/Onboarding/Operations sheets, color-keyed storage legend, single-tab chrome clutter, selection contrast, `ConnDialog` bottom sheet with inline validation, and `Analyzer` summary rows.
+- **Security & bug fixes**: prevent symlink escape in archives and replace recursive deletes with non-symlink-following deletion; validate remote/trash/import paths against traversal; keep privileged previews in app-private cache; scope `FileProvider` paths and write grants; harden WebDAV XML parsing (XXE) and FTP server (Keystore-encrypted password, Wi-Fi-only bind, private notification); separate folder-merge vs file-overwrite conflict policies; guard remote/privileged self-overwrite and copy-into-self; fix S3 upload cancellation/rename and viewer/mDNS thread-safety.
 
 ## 0.1.1-beta — 2026-10-13
 

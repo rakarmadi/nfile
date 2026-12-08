@@ -2,8 +2,11 @@ package dev.raka.nfile.net
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -77,5 +80,64 @@ class NetTest {
         assertEquals("http://127.0.0.1:9001/", s3EndpointUri(explicitPort).toString())
         val badHost = Conn(name = "bad", proto = Proto.S3, host = "bad host name", port = 443, https = true, root = "b")
         assertThrows(IOException::class.java) { s3EndpointUri(badHost) }
+    }
+
+    @Test
+    fun updaterVersionComparisonAndReleaseParsing() {
+        assertTrue(Updater.compareVersions("0.1.2-beta", "0.1.1-beta") > 0)
+        assertTrue(Updater.compareVersions("0.1.2", "0.1.2-beta") > 0)
+        assertTrue(Updater.compareVersions("0.1.2-rc.1", "0.1.2-beta") > 0)
+        assertTrue(Updater.compareVersions("0.10.0-beta", "0.2.0-beta") > 0)
+        assertEquals(0, Updater.compareVersions("v0.1.2-beta", "0.1.2-beta"))
+
+        assertTrue(Updater.isTrustedGitHubHttpsUrl("https://github.com/rakarmadi/nfile/releases/download/v0.1.2-beta/nfile.apk"))
+        assertFalse(Updater.isTrustedGitHubHttpsUrl("http://github.com/rakarmadi/nfile/releases/download/v0.1.2-beta/nfile.apk"))
+        assertFalse(Updater.isTrustedGitHubHttpsUrl("https://evil.example.com/nfile.apk"))
+
+        val sha = "a".repeat(64)
+        assertEquals(sha, Updater.parseSha256Sidecar("$sha  nfile-0.1.2-beta.apk\n"))
+        assertNull(Updater.parseSha256Sidecar("not-a-hash"))
+
+        val json = """
+            [
+              {
+                "tag_name": "v0.1.3-beta",
+                "name": "Draft",
+                "draft": true,
+                "prerelease": true,
+                "body": "draft notes",
+                "assets": [
+                  {"name": "nfile-0.1.3-beta.apk", "size": 100, "browser_download_url": "https://github.com/rakarmadi/nfile/releases/download/v0.1.3-beta/nfile-0.1.3-beta.apk"}
+                ]
+              },
+              {
+                "tag_name": "v0.1.2-beta",
+                "name": "nFile 0.1.2-beta",
+                "draft": false,
+                "prerelease": true,
+                "body": "Release notes",
+                "assets": [
+                  {
+                    "name": "nfile-0.1.2-beta.apk",
+                    "size": 7200000,
+                    "digest": "sha256:$sha",
+                    "browser_download_url": "https://github.com/rakarmadi/nfile/releases/download/v0.1.2-beta/nfile-0.1.2-beta.apk"
+                  },
+                  {
+                    "name": "nfile-0.1.2-beta.apk.sha256",
+                    "size": 87,
+                    "browser_download_url": "https://github.com/rakarmadi/nfile/releases/download/v0.1.2-beta/nfile-0.1.2-beta.apk.sha256"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val rel = Updater.parseLatestRelease(json, "0.1.1-beta")
+        assertNotNull(rel)
+        assertEquals("0.1.2-beta", rel!!.version)
+        assertEquals("nfile-0.1.2-beta.apk", rel.apkName)
+        assertEquals(sha, rel.expectedSha256)
+        assertNull(Updater.parseLatestRelease(json, "0.1.2-beta"))
     }
 }

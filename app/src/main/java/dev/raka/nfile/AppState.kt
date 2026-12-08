@@ -27,6 +27,7 @@ import dev.raka.nfile.net.Conn
 import dev.raka.nfile.net.ConnStore
 import dev.raka.nfile.net.NonRetryableIoException
 import dev.raka.nfile.net.Remotes
+import dev.raka.nfile.net.Updater
 import dev.raka.nfile.net.rjoin
 import dev.raka.nfile.net.rparent
 import dev.raka.nfile.fs.deleteTreeNoFollow
@@ -113,6 +114,7 @@ sealed interface Dialog {
     data class Compress(val paths: List<String>, val dir: String) : Dialog
     /** Asks for [archive]'s password, stores it in [Archive.passwords], then runs [then]. */
     data class Password(val archive: String, val then: () -> Unit) : Dialog
+    data class Update(val release: Updater.Release) : Dialog
 }
 
 class TabState(start: Location) {
@@ -177,7 +179,17 @@ class AppState(val activity: ComponentActivity) {
         private set
     var dialog by mutableStateOf<Dialog?>(null)
     var showOps by mutableStateOf(false)
+    var availableUpdate by mutableStateOf<Updater.Release?>(null)
+        private set
+    var checkingUpdate by mutableStateOf(false)
+        private set
+    var updateCheckedUpToDate by mutableStateOf(false)
+        private set
     val snackbar = SnackbarHostState()
+
+    val appVersion: String by lazy {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty() }.getOrDefault("")
+    }
 
     init {
         ShizukuShell.init(ctx)
@@ -196,11 +208,45 @@ class AppState(val activity: ComponentActivity) {
             TrashBin.purgeExpired(volumes.map { it.path })
             val stale = System.currentTimeMillis() - 86_400_000L
             // Entries opened from archives/servers/privileged locations; external viewers may still hold today's.
-            listOf(zipCache, netCache, privCache).forEach { dir ->
+            listOf(zipCache, netCache, privCache, File(activity.cacheDir, "updates")).forEach { dir ->
                 dir.listFiles()?.filter { it.lastModified() < stale }?.forEach { deleteTreeNoFollow(it) }
             }
             // Remove any legacy external-storage privileged preview directory.
             primary?.let { File(it.path, ".nfile-tmp") }?.takeIf { it.exists() }?.let { deleteTreeNoFollow(it) }
+            // Quietly check GitHub Releases at most once per day.
+            if (System.currentTimeMillis() - prefs.lastUpdateCheck >= 86_400_000L && appVersion.isNotEmpty()) {
+                runCatching { Updater.check(appVersion) }.onSuccess { rel ->
+                    prefs.lastUpdateCheck = System.currentTimeMillis()
+                    if (rel != null) withContext(Dispatchers.Main) { availableUpdate = rel }
+                }
+            }
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (checkingUpdate) return
+        val existing = availableUpdate
+        if (manual && existing != null) {
+            dialog = Dialog.Update(existing)
+            return
+        }
+        checkingUpdate = true
+        updateCheckedUpToDate = false
+        scope.launch {
+            val r = runCatching { Updater.check(appVersion) }
+            checkingUpdate = false
+            r.onSuccess { rel ->
+                prefs.lastUpdateCheck = System.currentTimeMillis()
+                availableUpdate = rel
+                if (rel != null) {
+                    if (manual) dialog = Dialog.Update(rel)
+                } else {
+                    updateCheckedUpToDate = true
+                    if (manual) snackbar.showSnackbar("nFile $appVersion is up to date")
+                }
+            }.onFailure {
+                if (manual) snackbar.showSnackbar(it.message ?: "Failed to check for updates")
+            }
         }
     }
 

@@ -2,8 +2,9 @@
 <paths>
     <!-- Storage volumes only (/storage/emulated/0, USB OTG, SD card), never /data/data private files. -->
     <root-path name="storage" path="storage/" />
-    <!-- Scoped cache directories for opened archive entries, remote downloads, and privileged previews. -->
+    <!-- Scoped cache directories for opened archive entries, remote downloads, privileged previews, and app updates. -->
     <cache-path name="zip" path="zip/" />
     <cache-path name="net" path="net/" />
     <cache-path name="priv" path="priv/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

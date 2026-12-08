@@ -71,4 +71,8 @@ class Prefs(ctx: Context) {
     var root: Boolean
         get() = sp.getBoolean("root", false)
         set(v) = sp.edit().putBoolean("root", v).apply()
+
+    var lastUpdateCheck: Long
+        get() = sp.getLong("lastUpdateCheck", 0L)
+        set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()
 }
