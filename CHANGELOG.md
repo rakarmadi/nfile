@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5-beta — 2026-12-08
+
+- **Remote media streaming**: tapping video or audio files on S3 streams directly to external players (VLC, MX Player, MPV, Samsung Video) via a 6-hour AWS SigV4 presigned URL with native seeking; SMB, SFTP, WebDAV, and FTP stream via a local loopback HTTP Range proxy (`127.0.0.1`) with random-access seek support.
+- **Download progress & cancel**: opening non-streaming remote files now shows a progress dialog with percentage, transferred/total size, live speed, and a Cancel button that aborts the transfer cleanly.
+- **S3 folder dates**: hide bogus `1 Jan 1970` dates when an entry has no modified timestamp (e.g. virtual S3 folders).
+
 ## 0.1.4-beta — 2026-12-08
 
 - **S3 & WebDAV XML fix**: guard `DocumentBuilderFactory.setXIncludeAware(false)` against Android Harmony's `UnsupportedOperationException` ("This parser does not support specification \"Unknown\" version \"0.0\"").

@@ -31,8 +31,9 @@ object Fmt {
 
     fun count(n: Number): String = NumberFormat.getIntegerInstance(EN).format(n)
 
-    /** "08.32", "yesterday 08.32", "9 Oct", "9 Oct 2025". */
+    /** "08.32", "yesterday 08.32", "9 Oct", "9 Oct 2025", or "" when timestamp is unknown. */
     fun date(ms: Long): String {
+        if (ms <= 0L) return ""
         val t = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
         val today = LocalDate.now()
         val d = t.toLocalDate()
@@ -44,8 +45,8 @@ object Fmt {
         }
     }
 
-    fun dateFull(ms: Long): String = full.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
-    fun dateShort(ms: Long): String = short.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+    fun dateFull(ms: Long): String = if (ms <= 0L) "—" else full.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+    fun dateShort(ms: Long): String = if (ms <= 0L) "" else short.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 }
 
 class Prefs(ctx: Context) {

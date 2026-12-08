@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.raka.nfile.AppState
 import dev.raka.nfile.Dialog
 import dev.raka.nfile.Fmt
+import dev.raka.nfile.RemoteDownload
 import dev.raka.nfile.fs.Entry
 import dev.raka.nfile.Location
 import dev.raka.nfile.Section
@@ -133,6 +134,7 @@ fun Dialogs(s: AppState) {
         is Dialog.Update -> UpdateDialog(s, d.release, close)
     }
     if (s.showOps) OpsSheet { s.showOps = false }
+    s.remoteDownload?.let { DownloadDialog(it) }
     val conflict by Ops.conflict.collectAsStateWithLifecycle()
     conflict?.let { ConflictDialog(it) }
 }
@@ -516,6 +518,44 @@ private fun ConflictDialog(c: Conflict) {
                 }
             }
         },
+    )
+}
+
+@Composable
+private fun DownloadDialog(d: RemoteDownload) {
+    AlertDialog(
+        onDismissRequest = d.cancel,
+        title = { Text("Downloading") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(d.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (d.total > 0) {
+                    val fraction = (d.done.toFloat() / d.total).coerceIn(0f, 1f)
+                    LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(
+                            "${Fmt.size(d.done)} / ${Fmt.size(d.total)} · ${(fraction * 100).toInt()}%",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (d.speed > 0) {
+                            Text("${Fmt.size(d.speed)}/s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(Fmt.size(d.done), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (d.speed > 0) {
+                            Text("${Fmt.size(d.speed)}/s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = d.cancel) { Text("Cancel") } },
     )
 }
 

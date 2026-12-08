@@ -552,12 +552,13 @@ private fun PhoneRow(s: AppState, tab: TabState, i: Int, e: Entry, selected: Boo
 @Composable
 private fun meta(s: AppState, tab: TabState, e: Entry): String {
     val where = if (tab.location is Location.Cat) " · " + e.parent.removePrefix(Volumes.of(s.volumes, e.path)?.path ?: "").ifEmpty { "/" } else ""
-    if (!e.isDir) return "${Fmt.size(e.size)} · ${Fmt.date(e.modified)}$where"
-    if (tab.location is Location.Remote) return Fmt.date(e.modified)
+    val date = Fmt.date(e.modified)
+    if (!e.isDir) return listOfNotNull(Fmt.size(e.size), date.ifEmpty { null }).joinToString(" · ") + where
+    if (tab.location is Location.Remote) return date.ifEmpty { "Folder" }
     val n by produceState(childCounts.get(e.path), e.path, e.modified) {
         value = withContext(Dispatchers.IO) { File(e.path).list()?.size }?.also { childCounts.put(e.path, it) }
     }
-    return (n?.let { "${Fmt.count(it)} items · " } ?: "") + Fmt.date(e.modified)
+    return listOfNotNull(n?.let { "${Fmt.count(it)} items" }, date.ifEmpty { null }).joinToString(" · ")
 }
 
 @Composable

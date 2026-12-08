@@ -16,8 +16,21 @@ object Intents {
 
     fun uri(ctx: Context, path: String): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(path))
 
-    fun mime(name: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+    fun mime(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: when (ext) {
+            "mkv" -> "video/x-matroska"
+            "mp4", "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "ts" -> "video/mp2t"
+            "mov" -> "video/quicktime"
+            "avi" -> "video/x-msvideo"
+            "opus" -> "audio/opus"
+            "flac" -> "audio/flac"
+            "m4a" -> "audio/mp4"
+            else -> "application/octet-stream"
+        }
+    }
 
     /** No matching app falls back to the system chooser, which explains itself. */
     fun view(act: Activity, path: String, chooser: Boolean = false, writable: Boolean = false) {
@@ -25,6 +38,19 @@ object Intents {
         val i = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri(act, path), mime(path))
             .addFlags(flags)
+        val pick = Intent.createChooser(i, "Open with")
+        try {
+            act.startActivity(if (chooser) pick else i)
+        } catch (_: android.content.ActivityNotFoundException) {
+            act.startActivity(pick)
+        }
+    }
+
+    /** Streams an HTTP/HTTPS URL directly in an external player (e.g. VLC, MX Player, MPV). */
+    fun stream(act: Activity, url: String, mime: String, title: String, chooser: Boolean = false) {
+        val i = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.parse(url), mime)
+            .putExtra("title", title)
         val pick = Intent.createChooser(i, "Open with")
         try {
             act.startActivity(if (chooser) pick else i)

@@ -26,7 +26,10 @@ import dev.raka.nfile.priv.ShizukuShell
 import dev.raka.nfile.net.Conn
 import dev.raka.nfile.net.ConnStore
 import dev.raka.nfile.net.NonRetryableIoException
+import dev.raka.nfile.net.Proto
 import dev.raka.nfile.net.Remotes
+import dev.raka.nfile.net.S3Fs
+import dev.raka.nfile.net.StreamProxy
 import dev.raka.nfile.net.Updater
 import dev.raka.nfile.net.rjoin
 import dev.raka.nfile.net.rparent
@@ -46,8 +49,10 @@ import dev.raka.nfile.fs.sortedWith
 import dev.raka.nfile.ops.Op
 import dev.raka.nfile.ops.Ops
 import dev.raka.nfile.ui.Intents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -58,6 +63,14 @@ import java.nio.file.NoSuchFileException
 
 /** Decodable by ImageDecoder, shown in the in-app viewer. */
 val IMAGES = setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "avif")
+
+/** Media streamed directly over HTTP(S) Range to external players instead of downloading the whole file. */
+val STREAMABLE = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v", "ts", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "amr", "mid")
+
+class RemoteDownload(val name: String, val total: Long, val cancel: () -> Unit) {
+    var done by mutableLongStateOf(0L)
+    var speed by mutableLongStateOf(0L)
+}
 
 sealed interface Location {
     data class Dir(val path: String) : Location
@@ -179,6 +192,9 @@ class AppState(val activity: ComponentActivity) {
         private set
     var dialog by mutableStateOf<Dialog?>(null)
     var showOps by mutableStateOf(false)
+    var remoteDownload by mutableStateOf<RemoteDownload?>(null)
+        private set
+    private var downloadJob: Job? = null
     var availableUpdate by mutableStateOf<Updater.Release?>(null)
         private set
     var checkingUpdate by mutableStateOf(false)
@@ -544,35 +560,87 @@ class AppState(val activity: ComponentActivity) {
         }
     }
 
-    // ponytail: downloads the whole file before opening; a 4 GB movie on the NAS waits for the full copy.
-    // Streaming needs a local HTTP proxy for video players; add when that is a real use.
     private fun openRemote(c: Conn, e: Entry) {
-        scope.launch {
-            val dir = File(netCache, Integer.toHexString("${c.id}${e.path}${e.modified}".hashCode()))
-            val out = runCatching { dir.mkdirs(); safeChild(dir, e.name) }.getOrElse {
-                snackbar.showSnackbar(it.message ?: "Unsafe file name")
-                return@launch
-            }
-            val alreadyCached = out.exists() && out.length() == e.size
-            val barJob = if (alreadyCached) null else launch {
-                snackbar.currentSnackbarData?.dismiss()
-                snackbar.showSnackbar("Downloading ${e.name}…", duration = SnackbarDuration.Indefinite)
-            }
-            val r = try {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        if (!alreadyCached) {
-                            Remotes.open(c).use { fs -> fs.read(e.path).use { i -> out.outputStream().use { i.copyTo(it, 1 shl 16) } } }
-                        }
-                        out
+        if (e.ext in STREAMABLE) {
+            scope.launch {
+                val r = runCatching {
+                    val mime = Intents.mime(e.name)
+                    if (c.proto == Proto.S3) {
+                        Remotes.use(c) { (it as S3Fs).presignGetUrl(e.path) }
+                    } else {
+                        withContext(Dispatchers.IO) { StreamProxy.register(c, e.path, e.name, e.size, mime) }
                     }
                 }
+                r.onSuccess { url -> Intents.stream(activity, url, Intents.mime(e.name), e.name) }
+                    .onFailure { snackbar.showSnackbar(it.message ?: "Failed to stream ${e.name}") }
+            }
+            return
+        }
+        downloadJob?.cancel()
+        val dir = File(netCache, Integer.toHexString("${c.id}${e.path}${e.modified}".hashCode()))
+        val out = runCatching { dir.mkdirs(); safeChild(dir, e.name) }.getOrElse {
+            scope.launch { snackbar.showSnackbar(it.message ?: "Unsafe file name") }
+            return
+        }
+        if (out.exists() && out.length() == e.size) {
+            openFile(out.path)
+            return
+        }
+        lateinit var dl: RemoteDownload
+        var job: Job? = null
+        dl = RemoteDownload(e.name, e.size) { job?.cancel() }
+        remoteDownload = dl
+        job = scope.launch {
+            val part = File(dir, "${out.name}.part")
+            val r = try {
+                withContext(Dispatchers.IO) {
+                    val fs = Remotes.open(c)
+                    try {
+                        fs.read(e.path).use { input ->
+                            part.outputStream().use { output ->
+                                val buf = ByteArray(1 shl 16)
+                                var done = 0L
+                                var lastBytes = 0L
+                                var lastAt = System.nanoTime()
+                                while (true) {
+                                    ensureActive()
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    output.write(buf, 0, n)
+                                    done += n
+                                    val now = System.nanoTime()
+                                    val elapsedNs = now - lastAt
+                                    if (elapsedNs >= 250_000_000L) {
+                                        val bps = ((done - lastBytes) * 1_000_000_000L / elapsedNs).coerceAtLeast(0L)
+                                        lastBytes = done
+                                        lastAt = now
+                                        val snapDone = done
+                                        withContext(Dispatchers.Main) {
+                                            dl.done = snapDone
+                                            dl.speed = bps
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!part.renameTo(out)) throw IOException("Failed to save cached file")
+                        Result.success(out)
+                    } finally {
+                        runCatching { fs.close() }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                part.delete()
+                throw ce
+            } catch (t: Throwable) {
+                part.delete()
+                Result.failure(t)
             } finally {
-                barJob?.cancel()
-                snackbar.currentSnackbarData?.dismiss()
+                if (remoteDownload === dl) remoteDownload = null
             }
             r.onSuccess { openFile(it.path) }.onFailure { snackbar.showSnackbar(it.message ?: "Download failed") }
         }
+        downloadJob = job
     }
 
     /** Copies privileged files into app-private cache (never shared external storage) before opening. */

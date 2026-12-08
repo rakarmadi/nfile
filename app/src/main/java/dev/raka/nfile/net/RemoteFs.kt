@@ -68,6 +68,19 @@ interface RemoteFs : Closeable {
     fun list(dir: String): List<Entry>
     fun stat(path: String): Entry?
     fun read(path: String): InputStream
+    /** Opens [path] starting at byte [offset] (used for streaming Range seek). */
+    fun readAt(path: String, offset: Long): InputStream {
+        val s = read(path)
+        if (offset <= 0L) return s
+        var left = offset
+        val buf = ByteArray(1 shl 16)
+        while (left > 0L) {
+            val n = s.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+            if (n < 0) break
+            left -= n
+        }
+        return s
+    }
     /** Creates or overwrites [path]; [body] writes the content. [size] may be -1 when unknown. */
     fun write(path: String, size: Long, body: (OutputStream) -> Unit)
     fun mkdir(path: String)
@@ -181,6 +194,23 @@ class SmbFs(c: Conn) : RemoteFs {
         ClosingStream(f.inputStream) { f.close() }
     }
 
+    override fun readAt(path: String, offset: Long): InputStream = io {
+        if (offset <= 0L) return@io read(path)
+        val f = share.openFile(p(path), EnumSet.of(AccessMask.GENERIC_READ), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null)
+        object : InputStream() {
+            private var pos = offset
+            private val one = ByteArray(1)
+            override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xFF
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                val n = f.read(b, pos, off, len)
+                if (n > 0) pos += n
+                return n
+            }
+            override fun close() = f.close()
+        }
+    }
+
     override fun write(path: String, size: Long, body: (OutputStream) -> Unit) = io {
         share.openFile(p(path), EnumSet.of(AccessMask.GENERIC_WRITE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OVERWRITE_IF, null)
             .use { f -> f.outputStream.use(body) }
@@ -237,6 +267,7 @@ class SftpFs(c: Conn, knownHosts: File) : RemoteFs {
     }.getOrNull()
 
     override fun read(path: String): InputStream = io { sftp.get(path) }
+    override fun readAt(path: String, offset: Long): InputStream = io { if (offset <= 0L) sftp.get(path) else sftp.get(path, null, offset) }
     override fun write(path: String, size: Long, body: (OutputStream) -> Unit) = io { sftp.put(path, ChannelSftp.OVERWRITE).use(body) }
     override fun mkdir(path: String) = io { sftp.mkdir(path) }
     override fun deleteFile(path: String) = io { sftp.rm(path) }
@@ -338,6 +369,12 @@ class FtpFs(c: Conn, tls: Boolean) : RemoteFs {
         ClosingStream(s) { synchronized(this@FtpFs) { runCatching { ftp.completePendingCommand() } } }
     }
 
+    @Synchronized override fun readAt(path: String, offset: Long): InputStream = io {
+        if (offset > 0L) ftp.restartOffset = offset
+        val s = ftp.retrieveFileStream(path) ?: fail("Failed to open")
+        ClosingStream(s) { synchronized(this@FtpFs) { runCatching { ftp.completePendingCommand() } } }
+    }
+
     @Synchronized override fun write(path: String, size: Long, body: (OutputStream) -> Unit) = io {
         val out = ftp.storeFileStream(path) ?: fail("Failed to write")
         out.use(body)
@@ -406,6 +443,12 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
 
     override fun read(path: String): InputStream {
         val r = call("GET", path)
+        return ClosingStream(r.body.byteStream()) { r.close() }
+    }
+
+    override fun readAt(path: String, offset: Long): InputStream {
+        if (offset <= 0L) return read(path)
+        val r = call("GET", path, headers = mapOf("Range" to "bytes=$offset-"))
         return ClosingStream(r.body.byteStream()) { r.close() }
     }
 
@@ -558,6 +601,42 @@ internal fun s3SignHeaders(
 
     out["Authorization"] = "AWS4-HMAC-SHA256 Credential=$accessKey/$scope, SignedHeaders=$signedHeaders, Signature=$sig"
     return out
+}
+
+/** Builds an AWS SigV4 presigned GET URL so external media players can stream and seek directly. Pure, for tests. */
+internal fun s3PresignGet(
+    scheme: String,
+    hostHeader: String,
+    canonicalUri: String,
+    accessKey: String,
+    secretKey: String,
+    region: String,
+    expiresSeconds: Int = 21_600,
+    now: Instant = Instant.now(),
+): String {
+    if (accessKey.isEmpty()) return "$scheme://$hostHeader$canonicalUri"
+    val amzDate = AMZ_DATE_FMT.format(now)
+    val dateStamp = AMZ_DAY_FMT.format(now)
+    val scope = "$dateStamp/$region/s3/aws4_request"
+    val query = listOf(
+        "X-Amz-Algorithm" to "AWS4-HMAC-SHA256",
+        "X-Amz-Credential" to "$accessKey/$scope",
+        "X-Amz-Date" to amzDate,
+        "X-Amz-Expires" to expiresSeconds.toString(),
+        "X-Amz-SignedHeaders" to "host",
+    )
+    val canonicalQuery = query
+        .map { (k, v) -> s3UriEncode(k) to s3UriEncode(v) }
+        .sortedWith(compareBy<Pair<String, String>> { it.first }.thenBy { it.second })
+        .joinToString("&") { (k, v) -> "$k=$v" }
+    val canonicalRequest = "GET\n$canonicalUri\n$canonicalQuery\nhost:$hostHeader\n\nhost\n$UNSIGNED_PAYLOAD"
+    val stringToSign = "AWS4-HMAC-SHA256\n$amzDate\n$scope\n${sha256Hex(canonicalRequest)}"
+    val kDate = hmacSha256("AWS4$secretKey".toByteArray(Charsets.UTF_8), dateStamp)
+    val kRegion = hmacSha256(kDate, region)
+    val kService = hmacSha256(kRegion, "s3")
+    val kSigning = hmacSha256(kService, "aws4_request")
+    val sig = hmacSha256(kSigning, stringToSign).joinToString("") { "%02x".format(Locale.US, it) }
+    return "$scheme://$hostHeader$canonicalUri?$canonicalQuery&X-Amz-Signature=$sig"
 }
 
 internal data class S3ListPage(val entries: List<Entry>, val nextToken: String?)
@@ -719,6 +798,18 @@ class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
     override fun read(path: String): InputStream {
         val r = call("GET", key(path))
         return ClosingStream(r.body.byteStream()) { r.close() }
+    }
+
+    override fun readAt(path: String, offset: Long): InputStream {
+        if (offset <= 0L) return read(path)
+        val r = call("GET", key(path), extraHeaders = mapOf("Range" to "bytes=$offset-"))
+        return ClosingStream(r.body.byteStream()) { r.close() }
+    }
+
+    /** Presigned GET URL (6 hours) using the resolved region for direct streaming in external media players. */
+    fun presignGetUrl(path: String, expiresSeconds: Int = 21_600): String {
+        val (_, canonicalUri) = buildUrlAndCanonicalPath(key(path))
+        return s3PresignGet(endpoint.scheme, hostHeader, canonicalUri, c.user, c.password, region, expiresSeconds)
     }
 
     override fun write(path: String, size: Long, body: (OutputStream) -> Unit) {

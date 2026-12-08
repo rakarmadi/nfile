@@ -190,4 +190,36 @@ class NetTest {
         assertEquals(listOf(false, true), page.entries.map { it.isDir })
         assertEquals(4096L, page.entries[0].size)
     }
+
+    @Test
+    fun s3PresignedUrlMatchesAwsSpecVectorAndStreamRangeParses() {
+        // Official AWS S3 SigV4 query-string authentication test vector.
+        val url = s3PresignGet(
+            scheme = "https",
+            hostHeader = "examplebucket.s3.amazonaws.com",
+            canonicalUri = "/test.txt",
+            accessKey = "AKIAIOSFODNN7EXAMPLE",
+            secretKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            region = "us-east-1",
+            expiresSeconds = 86_400,
+            now = Instant.parse("2013-05-24T00:00:00Z"),
+        )
+        assertEquals(
+            "https://examplebucket.s3.amazonaws.com/test.txt" +
+                "?X-Amz-Algorithm=AWS4-HMAC-SHA256" +
+                "&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request" +
+                "&X-Amz-Date=20130524T000000Z" +
+                "&X-Amz-Expires=86400" +
+                "&X-Amz-SignedHeaders=host" +
+                "&X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404",
+            url,
+        )
+
+        assertEquals(0L..99L, StreamProxy.parseByteRange("bytes=0-99", 1000))
+        assertEquals(500L..999L, StreamProxy.parseByteRange("bytes=500-", 1000))
+        assertEquals(800L..999L, StreamProxy.parseByteRange("bytes=-200", 1000))
+        assertEquals(0L..999L, StreamProxy.parseByteRange("bytes=0-5000", 1000))
+        assertNull(StreamProxy.parseByteRange("bytes=1000-", 1000))
+        assertNull(StreamProxy.parseByteRange("bytes=500-100", 1000))
+    }
 }
