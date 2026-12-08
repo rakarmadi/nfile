@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -63,6 +66,7 @@ private val KINDS = listOf(Category.Documents, Category.Images, Category.Videos,
 @Composable
 fun SearchScreen(s: AppState, st: SearchState) {
     val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val hidden = s.showHidden
     LaunchedEffect(st.query, st.kind, st.big, st.recent, st.inFolder, st.content, hidden) {
         val q = st.query.trim()
@@ -116,6 +120,7 @@ fun SearchScreen(s: AppState, st: SearchState) {
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -125,17 +130,33 @@ fun SearchScreen(s: AppState, st: SearchState) {
                 KINDS.forEach { k -> FilterChip(st.kind == k, { st.kind = if (st.kind == k) null else k }, { Text(k.label) }) }
                 FilterChip(st.big, { st.big = !st.big }, { Text("> 10 MB") })
                 FilterChip(st.recent, { st.recent = !st.recent }, { Text("7 days") })
-                FilterChip(st.content, { st.content = !st.content }, { Text("Search file contents") })
             }
-            Text(
-                when {
-                    st.busy && st.content -> "Searching file contents… ${st.results.size} results"
-                    st.tookMs >= 0 -> "${Fmt.count(st.results.size)} results · ${st.tookMs} ms"
-                    else -> "Type a name, or pick a filter"
-                },
-                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    when {
+                        st.busy && st.content -> "Searching file contents… ${st.results.size} results"
+                        st.tookMs >= 0 -> "${Fmt.count(st.results.size)} results"
+                        else -> "Type a name, or pick a filter"
+                    },
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    Modifier.clickable { st.content = !st.content },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Search contents", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Switch(st.content, { st.content = it })
+                }
+            }
             if (st.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f)) {
                 LazyColumn(Modifier.fillMaxSize()) {

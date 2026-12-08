@@ -37,14 +37,20 @@ class ArchiveAnalyzerTest {
         Folder = +
         Attributes = D
 
+        Path = link.txt
+        Size = 10
+        Mode = lrwxrwxrwx
+        Symbolic Link = /etc/passwd
+
     """.trimIndent()
 
     @Test
     fun archiveIndexDropsEscapingNamesAndSynthesizesFolders() {
         val items = SevenZip.parseListing(listing, "a")
-        assertEquals(listOf("docs/bab/1.txt", "../evil.txt", "/abs.txt", "empty"), items.map { it.path })
+        assertEquals(listOf("docs/bab/1.txt", "../evil.txt", "/abs.txt", "empty", "link.txt"), items.map { it.path })
         assertEquals(12L, items[0].size)
         assertTrue(items[3].isDir)
+        assertTrue(items[4].isSymlink)
 
         val idx = Archive.build("/x/a.7z", items)
         assertEquals(setOf("docs", "abs.txt", "empty"), idx.children[""]!!.map { it.name }.toSet())
@@ -60,7 +66,7 @@ class ArchiveAnalyzerTest {
 
     @Test
     fun shellStatListingParses() {
-        val out = "41f9/4096/1760000000/com.game\n81b0/1234/1760000001/save file.dat\nbad line\n"
+        val out = "41f9/4096/1760000000/./com.game\n81b0/1234/1760000001/save file.dat\nbad line\n"
         val e = Priv.parseStat("/storage/emulated/0/Android/data", out)
         assertEquals(listOf("com.game", "save file.dat"), e.map { it.name })
         assertTrue(e[0].isDir)

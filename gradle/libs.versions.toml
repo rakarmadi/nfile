@@ -16,6 +16,7 @@ jsch = "2.28.8"
 commonsNet = "3.13.0"
 okhttp = "5.5.0"
 ftpserver = "1.2.1"
+awsSdk = "2.46.7"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -35,6 +36,9 @@ jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
 commons-net = { group = "commons-net", name = "commons-net", version.ref = "commonsNet" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 ftpserver = { group = "org.apache.ftpserver", name = "ftpserver-core", version.ref = "ftpserver" }
+aws-sdk-bom = { group = "software.amazon.awssdk", name = "bom", version.ref = "awsSdk" }
+aws-sdk-s3 = { group = "software.amazon.awssdk", name = "s3" }
+aws-sdk-apache-client = { group = "software.amazon.awssdk", name = "apache-client" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

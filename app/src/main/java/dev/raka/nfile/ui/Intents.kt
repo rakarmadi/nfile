@@ -20,10 +20,11 @@ object Intents {
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
     /** No matching app falls back to the system chooser, which explains itself. */
-    fun view(act: Activity, path: String, chooser: Boolean = false) {
+    fun view(act: Activity, path: String, chooser: Boolean = false, writable: Boolean = false) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
         val i = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri(act, path), mime(path))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            .addFlags(flags)
         val pick = Intent.createChooser(i, "Open with")
         try {
             act.startActivity(if (chooser) pick else i)

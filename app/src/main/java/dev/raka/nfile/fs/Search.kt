@@ -2,7 +2,11 @@ package dev.raka.nfile.fs
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.nio.file.attribute.BasicFileAttributes
 
 object TextFiles {
     val EXTS = setOf(
@@ -12,19 +16,34 @@ object TextFiles {
     const val CONTENT_SEARCH_MAX = 8_000_000L
 }
 
-/** "Search file contents": walks [root] and greps text files. Slow by nature, so results stream through [onHit]. */
+/** "Search file contents": walks [root] without following symlinks and streams text matches through [onHit]. */
 object ContentSearch {
     suspend fun run(root: String, query: String, hidden: Boolean, onHit: suspend (Entry, String) -> Unit) {
         val q = query.trim()
         if (q.isEmpty()) return
         val ctx = currentCoroutineContext()
-        val files = File(root).walkTopDown().onEnter { hidden || !it.name.startsWith('.') || it.path == root }
-        for (f in files) {
+        val stack = ArrayDeque<Path>().apply { addLast(Paths.get(root)) }
+        while (stack.isNotEmpty()) {
             ctx.ensureActive()
-            if (!f.isFile || f.extension.lowercase() !in TextFiles.EXTS || f.length() > TextFiles.CONTENT_SEARCH_MAX) continue
-            if (!hidden && f.name.startsWith('.')) continue
-            val line = runCatching { f.useLines { lines -> lines.firstOrNull { it.contains(q, ignoreCase = true) } } }.getOrNull() ?: continue
-            onHit(Entry(f.path, f.name, false, f.length(), f.lastModified()), snippet(line, q))
+            val dir = stack.removeLast()
+            val children = runCatching { Files.newDirectoryStream(dir).use { it.toList() } }.getOrNull() ?: continue
+            for (p in children) {
+                ctx.ensureActive()
+                val attrs = runCatching { Files.readAttributes(p, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }.getOrNull() ?: continue
+                if (attrs.isSymbolicLink) continue
+                val name = p.fileName?.toString().orEmpty()
+                if (attrs.isDirectory) {
+                    if (name == TrashBin.DIR) continue
+                    if (hidden || !name.startsWith('.')) stack.addLast(p)
+                    continue
+                }
+                if (!attrs.isRegularFile || attrs.size() > TextFiles.CONTENT_SEARCH_MAX) continue
+                if (!hidden && name.startsWith('.')) continue
+                val f = p.toFile()
+                if (f.extension.lowercase() !in TextFiles.EXTS) continue
+                val line = runCatching { f.useLines { lines -> lines.firstOrNull { it.contains(q, ignoreCase = true) } } }.getOrNull() ?: continue
+                onHit(Entry(f.path, name, false, attrs.size(), attrs.lastModifiedTime().toMillis()), snippet(line, q))
+            }
         }
     }
 

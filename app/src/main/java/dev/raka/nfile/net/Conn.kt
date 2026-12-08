@@ -14,7 +14,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 enum class Proto(val label: String, val defaultPort: Int) {
-    SMB("SMB", 445), SFTP("SFTP", 22), FTP("FTP", 21), FTPS("FTPS", 21), WEBDAV("WebDAV", 443),
+    SMB("SMB", 445), SFTP("SFTP", 22), FTP("FTP", 21), FTPS("FTPS", 21), WEBDAV("WebDAV", 443), S3("S3", 443),
 }
 
 /**
@@ -37,36 +37,9 @@ data class Conn(
             (if (port != proto.defaultPort) ":$port" else "") + (if (root.isNotEmpty()) "/" + root.trim('/') else "")
 }
 
-/** Saved connections in SharedPreferences; passwords AES-GCM encrypted with a non-exportable Keystore key. */
-class ConnStore(ctx: Context) {
-    private val sp = ctx.getSharedPreferences("net", Context.MODE_PRIVATE)
-
-    fun load(): List<Conn> {
-        val arr = JSONArray(sp.getString("conns", "[]"))
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
-            runCatching {
-                Conn(
-                    id = o.getString("id"), name = o.getString("name"), proto = Proto.valueOf(o.getString("proto")),
-                    host = o.getString("host"), port = o.getInt("port"), user = o.optString("user"),
-                    password = o.optString("pw").takeIf { it.isNotEmpty() }?.let(::decrypt) ?: "",
-                    root = o.optString("root"), https = o.optBoolean("https", true),
-                )
-            }.getOrNull()
-        }
-    }
-
-    fun save(list: List<Conn>) {
-        val arr = JSONArray()
-        list.forEach { c ->
-            arr.put(
-                JSONObject().put("id", c.id).put("name", c.name).put("proto", c.proto.name).put("host", c.host)
-                    .put("port", c.port).put("user", c.user).put("pw", if (c.password.isEmpty()) "" else encrypt(c.password))
-                    .put("root", c.root).put("https", c.https),
-            )
-        }
-        sp.edit().putString("conns", arr.toString()).apply()
-    }
+/** AES-GCM encryption backed by a non-exportable Android Keystore key. */
+internal object KeystoreCrypto {
+    private const val ALIAS = "nfile-creds"
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -79,18 +52,46 @@ class ConnStore(ctx: Context) {
         }.generateKey()
     }
 
-    private fun encrypt(s: String): String {
+    fun encrypt(s: String): String {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         return Base64.encodeToString(c.iv + c.doFinal(s.toByteArray()), Base64.NO_WRAP)
     }
 
-    private fun decrypt(s: String): String {
+    fun decrypt(s: String): String {
         val b = Base64.decode(s, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)) }
         return String(c.doFinal(b, 12, b.size - 12))
     }
+}
 
-    private companion object {
-        const val ALIAS = "nfile-creds"
+/** Saved connections in SharedPreferences; passwords AES-GCM encrypted with a non-exportable Keystore key. */
+class ConnStore(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("net", Context.MODE_PRIVATE)
+
+    fun load(): List<Conn> {
+        val arr = runCatching { JSONArray(sp.getString("conns", "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                val o = arr.getJSONObject(i)
+                Conn(
+                    id = o.getString("id"), name = o.getString("name"), proto = Proto.valueOf(o.getString("proto")),
+                    host = o.getString("host"), port = o.getInt("port"), user = o.optString("user"),
+                    password = o.optString("pw").takeIf { it.isNotEmpty() }?.let(KeystoreCrypto::decrypt) ?: "",
+                    root = o.optString("root"), https = o.optBoolean("https", true),
+                )
+            }.getOrNull()
+        }
+    }
+
+    fun save(list: List<Conn>) {
+        val arr = JSONArray()
+        list.forEach { c ->
+            arr.put(
+                JSONObject().put("id", c.id).put("name", c.name).put("proto", c.proto.name).put("host", c.host)
+                    .put("port", c.port).put("user", c.user).put("pw", if (c.password.isEmpty()) "" else KeystoreCrypto.encrypt(c.password))
+                    .put("root", c.root).put("https", c.https),
+            )
+        }
+        sp.edit().putString("conns", arr.toString()).apply()
     }
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import dev.raka.nfile.fs.Entry
 import dev.raka.nfile.fs.Volume
 import dev.raka.nfile.fs.Volumes
@@ -17,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import java.io.File
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -26,6 +28,8 @@ interface Shell {
     val label: String
     /** Exit code and combined output. */
     suspend fun exec(cmd: String): Pair<Int, String>
+    /** Copies a readable privileged file into [dst] (typically app-private cache). */
+    suspend fun copyOut(path: String, dst: File)
 }
 
 object RootShell : Shell {
@@ -36,6 +40,25 @@ object RootShell : Shell {
         p.outputStream.close()
         val out = p.inputStream.bufferedReader().readText()
         p.waitFor() to out
+    }
+
+    override suspend fun copyOut(path: String, dst: File) = withContext(Dispatchers.IO) {
+        val p = ProcessBuilder("su", "-c", "cat -- ${Priv.q(path)}").start()
+        p.outputStream.close()
+        try {
+            dst.parentFile?.mkdirs()
+            p.inputStream.use { input -> dst.outputStream().use { input.copyTo(it, 1 shl 16) } }
+            val err = p.errorStream.bufferedReader().readText().trim()
+            val code = p.waitFor()
+            if (code != 0) {
+                dst.delete()
+                throw IOException(err.ifEmpty { "Failed to read file (code $code)" })
+            }
+        } catch (t: Throwable) {
+            p.destroy()
+            dst.delete()
+            throw t
+        }
     }
 
     /** Triggers the root manager's grant prompt on first use. */
@@ -69,7 +92,7 @@ object ShizukuShell : Shell {
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(pkg, ShellService::class.java.name))
-            .daemon(false).processNameSuffix("shell").version(1)
+            .daemon(false).processNameSuffix("shell").version(2)
     }
 
     private suspend fun service(): IShellService {
@@ -102,6 +125,22 @@ object ShizukuShell : Shell {
         val raw = withContext(Dispatchers.IO) { s.exec(cmd) }
         val nl = raw.indexOf('\n')
         return raw.substring(0, nl).toInt() to raw.substring(nl + 1)
+    }
+
+    override suspend fun copyOut(path: String, dst: File) {
+        val s = service()
+        withContext(Dispatchers.IO) {
+            val pfd = s.openRead(path) ?: throw IOException("Failed to open file")
+            dst.parentFile?.mkdirs()
+            try {
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    dst.outputStream().use { input.copyTo(it, 1 shl 16) }
+                }
+            } catch (t: Throwable) {
+                dst.delete()
+                throw t
+            }
+        }
     }
 }
 
@@ -139,22 +178,32 @@ object Priv {
         return out
     }
 
-    /** One `stat` for the whole folder: "rawmode/size/mtime/name" per line. Unmatched globs fail silently. */
+    /** Lists [dir] in ARG_MAX-safe batches; broken symlinks fall back to lstat instead of disappearing. */
     suspend fun list(dir: String): List<Entry> {
-        val (code, out) = need().exec("cd -- ${q(dir)} || exit 3; stat -L -c '%f/%s/%Y/%n' -- * .[!.]* ..?* 2>/dev/null; exit 0")
+        val (code, out) = need().exec(
+            "cd -- ${q(dir)} || exit 3; " +
+                "find . -mindepth 1 -maxdepth 1 -exec sh -c " +
+                "'for f; do stat -L -c \"%f/%s/%Y/%n\" -- \"\$f\" 2>/dev/null || stat -c \"%f/%s/%Y/%n\" -- \"\$f\" 2>/dev/null; done' _ {} +; exit 0",
+        )
         if (code == 3) throw IOException(out.trim().substringAfterLast(": ").ifEmpty { "Folder cannot be opened" })
         return parseStat(dir, out)
     }
 
     fun parseStat(dir: String, out: String): List<Entry> = out.lineSequence().mapNotNull { line ->
         val p = line.split('/', limit = 4)
-        if (p.size < 4 || p[3].isEmpty()) return@mapNotNull null
+        if (p.size < 4) return@mapNotNull null
+        val name = p[3].removePrefix("./")
+        if (name.isEmpty()) return@mapNotNull null
         val mode = p[0].toIntOrNull(16) ?: return@mapNotNull null
         val isDir = (mode and 0xF000) == 0x4000
-        Entry("${dir.trimEnd('/')}/${p[3]}", p[3], isDir, if (isDir) 0 else p[1].toLongOrNull() ?: 0, (p[2].toLongOrNull() ?: 0) * 1000)
+        Entry("${dir.trimEnd('/')}/$name", name, isDir, if (isDir) 0 else p[1].toLongOrNull() ?: 0, (p[2].toLongOrNull() ?: 0) * 1000)
     }.toList()
 
+    suspend fun copyOut(path: String, dst: File) = need().copyOut(path, dst)
+
     suspend fun exists(path: String) = need().exec("[ -e ${q(path)} ] || [ -L ${q(path)} ]").first == 0
+
+    suspend fun isDir(path: String) = need().exec("[ -d ${q(path)} ]").first == 0
 
     /** "name (1).ext" style, checked through the shell. */
     suspend fun freeName(path: String, isDir: Boolean): String {

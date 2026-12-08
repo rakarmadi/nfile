@@ -69,7 +69,8 @@ These locations have no trash: deletion is always permanent and requires confirm
 
 ## Networking
 
-Open **Network → Add** to add SMB (share name required), SFTP, FTP, FTPS, or WebDAV connections. **Test** checks login and directory listing without saving. Servers appear in the wide-layout sidebar; F5/F6 work between the phone and servers, or between two servers.
+Open **Network → Add** to add SMB (share name required), SFTP, FTP, FTPS, WebDAV, or S3-compatible connections. **Test** checks login and directory listing without saving. Servers appear in the wide-layout sidebar; F5/F6 work between the phone and servers, or between two servers.
+- S3-compatible storage (AWS S3, MinIO, R2): endpoint in host, access key in user, secret key in password, bucket and optional prefix in root (`bucket[/prefix]`). Uses path-style requests; disable HTTPS for plain-HTTP endpoints.
 
 - Cross-source copy/move uses the same operation queue, with conflict handling, pause, and cancel. Moving deletes the source only after the file reaches its destination.
 - Server deletion is always permanent and requires confirmation.

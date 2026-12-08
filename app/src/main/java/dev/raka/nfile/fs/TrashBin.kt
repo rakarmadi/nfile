@@ -41,32 +41,44 @@ object TrashBin {
         return item
     }
 
+    private fun withinRoot(root: String, target: String): Boolean {
+        val r = File(root).toPath().toAbsolutePath().normalize()
+        val t = File(target).toPath().toAbsolutePath().normalize()
+        return t.startsWith(r) && t != r
+    }
+
     fun list(roots: List<String>): List<Item> = roots.flatMap { root ->
         File(root, "$DIR/info").listFiles().orEmpty().mapNotNull { f ->
             val parts = runCatching { f.readText() }.getOrNull()?.split('\n', limit = 2) ?: return@mapNotNull null
             val at = parts[0].toLongOrNull() ?: return@mapNotNull null
             val id = f.name.removeSuffix(".trashinfo")
+            if (!isSafeEntryName(id)) return@mapNotNull null
             val file = File(root, "$DIR/files/$id")
             if (parts.size < 2 || !file.exists()) {
                 f.delete() // orphan info
                 return@mapNotNull null
             }
-            Item(id, root, parts[1], at, file.isDirectory, if (file.isDirectory) 0 else file.length())
+            val orig = parts[1]
+            if (!withinRoot(root, orig)) return@mapNotNull null
+            Item(id, root, orig, at, file.isDirectory, if (file.isDirectory) 0 else file.length())
         }
     }.sortedByDescending { it.deletedAt }
 
     /** Returns the restored path; renames to "name (1)" if the original path is taken. */
     fun restore(item: Item): String {
+        val rootDir = File(item.root)
         var dst = File(item.originalPath)
+        if (!withinRoot(item.root, dst.path) || !isWithin(rootDir, dst)) throw IOException("Invalid restore path")
         dst.parentFile?.mkdirs()
         if (dst.exists()) dst = freeName(dst)
+        if (!isWithin(rootDir, dst)) throw IOException("Invalid restore path")
         if (!item.file.renameTo(dst)) throw IOException("Failed to restore")
         item.info.delete()
         return dst.path
     }
 
     fun purge(item: Item) {
-        if (!item.file.deleteRecursively()) throw IOException("Failed to delete")
+        if (!deleteTreeNoFollow(item.file)) throw IOException("Failed to delete")
         item.info.delete()
     }
 

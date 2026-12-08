@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Networking**: S3-compatible storage (AWS S3, MinIO, Cloudflare R2). Endpoint in host, access key in user, secret key in password, `bucket[/prefix]` in root; path-style requests, HTTPS toggle.
+
 ## 0.1.1-beta — 2026-10-13
 
 - English app UI. The whole interface (Home, Files, Network, Tools, dialogs, notifications) is now in English.

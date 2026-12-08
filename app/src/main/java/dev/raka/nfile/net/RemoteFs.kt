@@ -14,8 +14,11 @@ import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
 import dev.raka.nfile.fs.Entry
 import dev.raka.nfile.fs.LocalFs
+import dev.raka.nfile.fs.isSafeEntryName
+import kotlinx.coroutines.CancellationException
 import okhttp3.Credentials
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -43,7 +46,25 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.EnumSet
 import java.util.concurrent.TimeUnit
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
+import software.amazon.awssdk.core.sync.RequestBody as S3RequestBody
+import software.amazon.awssdk.regions.Region
+import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
+import software.amazon.awssdk.services.s3.model.S3Exception
+import java.io.ByteArrayOutputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.net.URI
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -94,9 +115,16 @@ object LocalStore : RemoteFs {
     override fun close() {}
 }
 
+/** Application/validation/auth error that should not drop a healthy cached session or retry. */
+class NonRetryableIoException(message: String) : IOException(message)
+
+internal fun safeRemoteName(name: String?): String? = name?.takeIf { isSafeEntryName(it) }
+
 /** Library exceptions → IOException with a readable message, so callers handle one type. */
 private inline fun <T> io(block: () -> T): T = try {
     block()
+} catch (e: CancellationException) {
+    throw e
 } catch (e: IOException) {
     throw e
 } catch (e: Exception) {
@@ -126,9 +154,10 @@ class SmbFs(c: Conn) : RemoteFs {
     private fun p(path: String) = path.trim('/').replace('/', '\\')
 
     override fun list(dir: String) = io {
-        share.list(p(dir)).filter { it.fileName != "." && it.fileName != ".." }.map {
+        share.list(p(dir)).mapNotNull {
+            val name = safeRemoteName(it.fileName) ?: return@mapNotNull null
             val isDir = (it.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value) != 0L
-            Entry(rjoin(dir, it.fileName), it.fileName, isDir, if (isDir) 0 else it.endOfFile, it.lastWriteTime.toEpochMillis())
+            Entry(rjoin(dir, name), name, isDir, if (isDir) 0 else it.endOfFile, it.lastWriteTime.toEpochMillis())
         }
     }
 
@@ -168,24 +197,28 @@ class SmbFs(c: Conn) : RemoteFs {
 /** Host keys are trusted on first use and pinned in [knownHosts]; a changed key refuses to connect. */
 class SftpFs(c: Conn, knownHosts: File) : RemoteFs {
     private val session = io {
-        knownHosts.parentFile?.mkdirs()
-        knownHosts.createNewFile()
-        val jsch = JSch().apply { setKnownHosts(knownHosts.path) }
-        jsch.getSession(c.user, c.host, c.port).apply {
-            setPassword(c.password)
-            userInfo = PasswordInfo(c.password)
-            setConfig("StrictHostKeyChecking", "accept-new")
-            setConfig("PreferredAuthentications", "password,keyboard-interactive")
-            connect(15_000)
+        synchronized(knownHostsLock) {
+            knownHosts.parentFile?.mkdirs()
+            knownHosts.createNewFile()
+            val jsch = JSch().apply { setKnownHosts(knownHosts.path) }
+            jsch.getSession(c.user, c.host, c.port).apply {
+                setPassword(c.password)
+                userInfo = PasswordInfo(c.password)
+                setConfig("StrictHostKeyChecking", "accept-new")
+                setConfig("PreferredAuthentications", "password,keyboard-interactive")
+                connect(15_000)
+            }
         }
     }
     private val sftp = io { (session.openChannel("sftp") as ChannelSftp).apply { connect(15_000) } }
     override val home: String = c.root.ifEmpty { io { sftp.home } }
 
     override fun list(dir: String) = io {
-        sftp.ls(dir).filter { it.filename != "." && it.filename != ".." }.map { e ->
-            val attrs = if (e.attrs.isLink) runCatching { sftp.stat(rjoin(dir, e.filename)) }.getOrDefault(e.attrs) else e.attrs
-            Entry(rjoin(dir, e.filename), e.filename, attrs.isDir, if (attrs.isDir) 0 else attrs.size, attrs.mTime * 1000L)
+        sftp.ls(dir).mapNotNull { e ->
+            val name = safeRemoteName(e.filename) ?: return@mapNotNull null
+            val full = rjoin(dir, name)
+            val attrs = if (e.attrs.isLink) runCatching { sftp.stat(full) }.getOrDefault(e.attrs) else e.attrs
+            Entry(full, name, attrs.isDir, if (attrs.isDir) 0 else attrs.size, attrs.mTime * 1000L)
         }
     }
 
@@ -214,8 +247,12 @@ class SftpFs(c: Conn, knownHosts: File) : RemoteFs {
         override fun promptPassphrase(message: String?) = false
         override fun promptYesNo(message: String?) = false
         override fun showMessage(message: String?) {}
-        override fun promptKeyboardInteractive(destination: String?, name: String?, instruction: String?, prompt: Array<out String>, echo: BooleanArray) =
-            Array(prompt.size) { pw }
+        override fun promptKeyboardInteractive(destination: String?, name: String?, instruction: String?, prompt: Array<out String>, echo: BooleanArray): Array<String>? =
+            if (prompt.size == 1 && echo.size == 1 && !echo[0]) arrayOf(pw) else null
+    }
+
+    private companion object {
+        val knownHostsLock = Any()
     }
 }
 
@@ -261,22 +298,35 @@ class FtpFs(c: Conn, tls: Boolean) : RemoteFs {
         if (!b) fail(what)
     }
 
-    private fun entry(dir: String, f: FTPFile) = Entry(rjoin(dir, f.name), f.name, f.isDirectory, if (f.isDirectory) 0 else f.size, f.timestamp?.timeInMillis ?: 0)
+    private fun entry(dir: String, name: String, f: FTPFile) = Entry(rjoin(dir, name), name, f.isDirectory, if (f.isDirectory) 0 else f.size, f.timestamp?.timeInMillis ?: 0)
 
     @Synchronized override fun list(dir: String) = io {
         val files = if (mlsd) ftp.mlistDir(dir) else ftp.listFiles(dir)
         if (files == null) fail("Failed to read folder")
-        files.filter { it != null && it.name != "." && it.name != ".." }.map { entry(dir, it) }
+        files.mapNotNull { f ->
+            val name = safeRemoteName(f?.name) ?: return@mapNotNull null
+            entry(dir, name, f)
+        }
     }
 
     @Synchronized override fun stat(path: String): Entry? = runCatching {
-        if (mlsd) ftp.mlistFile(path)?.let { entry(rparent(path), it).copy(path = path) }
-        else ftp.listFiles(rparent(path))?.firstOrNull { it?.name == path.substringAfterLast('/') }?.let { entry(rparent(path), it) }
+        val leaf = path.trimEnd('/').substringAfterLast('/')
+        if (mlsd) {
+            ftp.mlistFile(path)?.let { f ->
+                val name = safeRemoteName(f.name?.trimEnd('/')?.substringAfterLast('/')) ?: leaf
+                Entry(path, name, f.isDirectory, if (f.isDirectory) 0 else f.size, f.timestamp?.timeInMillis ?: 0)
+            }
+        } else {
+            ftp.listFiles(rparent(path))?.firstOrNull { it?.name == leaf }?.let { f ->
+                val name = safeRemoteName(f.name) ?: return@let null
+                entry(rparent(path), name, f)
+            }
+        }
     }.getOrNull()
 
     @Synchronized override fun read(path: String): InputStream = io {
         val s = ftp.retrieveFileStream(path) ?: fail("Failed to open")
-        ClosingStream(s) { ftp.completePendingCommand() }
+        ClosingStream(s) { synchronized(this@FtpFs) { runCatching { ftp.completePendingCommand() } } }
     }
 
     @Synchronized override fun write(path: String, size: Long, body: (OutputStream) -> Unit) = io {
@@ -299,9 +349,11 @@ class FtpFs(c: Conn, tls: Boolean) : RemoteFs {
 // ---------------- WebDAV (OkHttp) ----------------
 
 class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
-    private val base: HttpUrl = HttpUrl.Builder().scheme(if (c.https) "https" else "http").host(c.host).port(c.port).apply {
-        c.root.trim('/').split('/').filter { it.isNotEmpty() }.forEach { addPathSegment(it) }
-    }.build()
+    private val base: HttpUrl = io {
+        HttpUrl.Builder().scheme(if (c.https) "https" else "http").host(c.host.trim()).port(c.port).apply {
+            c.root.trim('/').split('/').filter { it.isNotEmpty() }.forEach { addPathSegment(it) }
+        }.build()
+    }
     private val auth = if (c.user.isEmpty()) null else Credentials.basic(c.user, c.password, Charsets.UTF_8)
     override val home = "/"
 
@@ -321,14 +373,12 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
         val r = io { http.newCall(rb.build()).execute() }
         if (!r.isSuccessful) {
             r.close()
-            throw IOException(
-                when (r.code) {
-                    401 -> "Login rejected"
-                    403 -> "Access denied"
-                    404 -> "Not found"
-                    else -> "HTTP ${r.code}"
-                },
-            )
+            when (r.code) {
+                401 -> throw NonRetryableIoException("Login rejected")
+                403 -> throw NonRetryableIoException("Access denied")
+                404 -> throw NonRetryableIoException("Not found")
+                else -> throw IOException("HTTP ${r.code}")
+            }
         }
         return r
     }
@@ -373,8 +423,20 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
 
         /** PROPFIND multistatus → entries with paths relative to [base]. Pure, for unit tests. */
         fun parseMultistatus(xml: String, base: HttpUrl): List<Entry> {
-            val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
-                .parse(xml.byteInputStream())
+            if (xml.contains("<!DOCTYPE", ignoreCase = true) || xml.contains("<!ENTITY", ignoreCase = true)) {
+                throw IOException("Unsupported XML DTD in WebDAV response")
+            }
+            val dbf = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                isXIncludeAware = false
+                isExpandEntityReferences = false
+                runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+                runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+            }
+            val doc = dbf.newDocumentBuilder().parse(xml.byteInputStream())
             val responses = doc.getElementsByTagNameNS("DAV:", "response")
             return (0 until responses.length).mapNotNull { i ->
                 val r = responses.item(i) as Element
@@ -384,10 +446,185 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
                 val baseSegs = base.pathSegments.filter { it.isNotEmpty() }
                 if (segs.take(baseSegs.size) != baseSegs) return@mapNotNull null
                 val rel = segs.drop(baseSegs.size)
+                if (rel.any { !isSafeEntryName(it) }) return@mapNotNull null
                 val isDir = r.getElementsByTagNameNS("DAV:", "collection").length > 0
                 val modified = text("getlastmodified")?.let { runCatching { ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull() } ?: 0
                 Entry("/" + rel.joinToString("/"), rel.lastOrNull() ?: "/", isDir, if (isDir) 0 else text("getcontentlength")?.toLongOrNull() ?: 0, modified)
             }
         }
     }
+}
+
+// ---------------- S3-compatible storage (AWS SDK v2) ----------------
+
+internal data class S3Location(val bucket: String, val prefix: String)
+
+internal fun s3Location(root: String): S3Location {
+    val parts = root.trim('/').split('/', limit = 2)
+    return S3Location(parts.firstOrNull().orEmpty(), parts.getOrNull(1).orEmpty().trim('/'))
+}
+
+internal fun s3Key(prefix: String, path: String): String =
+    listOf(prefix.trim('/'), path.trim('/')).filter { it.isNotEmpty() }.joinToString("/")
+
+internal fun s3Path(prefix: String, key: String): String =
+    "/" + key.removePrefix(prefix.trim('/').let { if (it.isEmpty()) "" else "$it/" }).trimEnd('/')
+
+internal fun s3Marker(key: String) = key.endsWith('/')
+
+internal fun s3EndpointUri(c: Conn): URI {
+    val raw = c.host.trim()
+    val scheme = if (c.https) "https" else "http"
+    val parsed = (if ("://" in raw) raw else "$scheme://$raw").toHttpUrlOrNull()
+        ?: throw IOException("Invalid S3 host: ${c.host}")
+    val explicitPort = raw.substringAfter("://").substringBefore('/').let { h ->
+        if (h.startsWith('[')) h.substringAfter("]:", "").isNotEmpty() else ':' in h
+    }
+    return parsed.newBuilder().scheme(scheme).apply { if (!explicitPort) port(c.port) }.build().toUri()
+}
+
+class S3Fs(c: Conn) : RemoteFs {
+    private val location = s3Location(c.root)
+    private val endpoint = io { s3EndpointUri(c) }
+    private val s3 = io {
+        if (location.bucket.isEmpty()) throw NonRetryableIoException("Enter a bucket name")
+        S3Client.builder()
+            .endpointOverride(endpoint)
+            .forcePathStyle(true)
+            .region(Region.of("us-east-1"))
+            .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(c.user, c.password)))
+            .build()
+    }
+    override val home = "/"
+
+    private fun key(path: String) = s3Key(location.prefix, path)
+    private fun requestPrefix(path: String): String = key(path).let { if (it.isEmpty()) "" else "$it/" }
+    private fun entry(key: String, size: Long, modified: Long = 0, dir: Boolean = s3Marker(key)) =
+        Entry(s3Path(location.prefix, key).trimEnd('/').ifEmpty { "/" }, key.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }, dir, if (dir) 0 else size, modified)
+
+    override fun list(dir: String): List<Entry> = io {
+        val prefix = requestPrefix(dir)
+        val response = s3.listObjectsV2Paginator(
+            ListObjectsV2Request.builder().bucket(location.bucket).prefix(prefix).delimiter("/").build(),
+        )
+        response.contents().asSequence().filter { it.key() != prefix }
+            .mapNotNull { o ->
+                val e = entry(o.key(), o.size(), o.lastModified()?.toEpochMilli() ?: 0)
+                e.takeIf { safeRemoteName(it.name) != null }
+            }.toMutableList().also { out ->
+                response.commonPrefixes().asSequence().forEach { common ->
+                    val e = entry(common.prefix(), 0, dir = true)
+                    if (safeRemoteName(e.name) != null) out += e
+                }
+            }
+    }
+
+    override fun stat(path: String): Entry? = io {
+        if (path.trimEnd('/').isEmpty()) return@io Entry("/", "/", true, 0, 0)
+        val objectKey = key(path)
+        try {
+            val h = s3.headObject(HeadObjectRequest.builder().bucket(location.bucket).key(objectKey).build())
+            entry(objectKey, h.contentLength() ?: 0, h.lastModified()?.toEpochMilli() ?: 0, false)
+        } catch (e: S3Exception) {
+            if (e.statusCode() != 404) throw e
+            val prefix = "$objectKey/"
+            val hasChildren = s3.listObjectsV2(
+                ListObjectsV2Request.builder().bucket(location.bucket).prefix(prefix).maxKeys(1).build(),
+            ).contents().isNotEmpty()
+            if (hasChildren) entry(prefix, 0, dir = true) else null
+        }
+    }
+
+    override fun read(path: String): InputStream = io {
+        s3.getObject(GetObjectRequest.builder().bucket(location.bucket).key(key(path)).build())
+    }
+
+    override fun write(path: String, size: Long, body: (OutputStream) -> Unit) {
+        val objectKey = key(path)
+        if (size < 0) {
+            // ponytail: unknown-size uploads buffer fully in memory; use multipart streaming if large uploads need support.
+            val bytes = ByteArrayOutputStream()
+            body(bytes)
+            io {
+                s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(objectKey).build(), S3RequestBody.fromBytes(bytes.toByteArray()))
+            }
+            return
+        }
+        val input = PipedInputStream(64 * 1024)
+        val output = PipedOutputStream(input)
+        val failure = AtomicReference<Throwable?>()
+        val producer = Thread({
+            try { output.use(body) } catch (t: Throwable) {
+                failure.set(t)
+                runCatching { output.close() }
+            }
+        }, "s3-upload").apply { start() }
+        var uploadFailure: Throwable? = null
+        try {
+            io {
+                s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(objectKey).build(), S3RequestBody.fromInputStream(input, size))
+            }
+        } catch (t: Throwable) {
+            uploadFailure = t
+        } finally {
+            runCatching { input.close() }
+            if (uploadFailure != null || failure.get() != null) producer.interrupt()
+            producer.join(5_000)
+        }
+        failure.get()?.let {
+            if (it is CancellationException) throw it
+            throw io { throw it }
+        }
+        uploadFailure?.let { throw it }
+    }
+
+    override fun mkdir(path: String) = io {
+        val marker = key(path).trimEnd('/') + "/"
+        s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(marker).build(), S3RequestBody.empty())
+        Unit
+    }
+
+    override fun deleteFile(path: String) = io {
+        s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(key(path)).build())
+        Unit
+    }
+
+    override fun deleteDir(path: String) = io {
+        s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(key(path).trimEnd('/') + "/").build())
+        Unit
+    }
+
+    override fun rename(from: String, to: String) = io {
+        val source = key(from)
+        val target = key(to)
+        val isObject = try {
+            s3.headObject(HeadObjectRequest.builder().bucket(location.bucket).key(source).build())
+            true
+        } catch (e: S3Exception) {
+            if (e.statusCode() != 404) throw e
+            false
+        }
+        val marker = source.trimEnd('/') + "/"
+        val isDir = !isObject && s3.listObjectsV2(
+            ListObjectsV2Request.builder().bucket(location.bucket).prefix(marker).maxKeys(1).build(),
+        ).contents().isNotEmpty()
+        if (!isDir) {
+            s3.copyObject(CopyObjectRequest.builder().sourceBucket(location.bucket).sourceKey(source).destinationBucket(location.bucket).destinationKey(target).build())
+            s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(source).build())
+        } else {
+            val keys = s3.listObjectsV2Paginator(
+                ListObjectsV2Request.builder().bucket(location.bucket).prefix(marker).build(),
+            ).contents().map { it.key() }.filter { it != marker }
+            keys.forEach { old ->
+                val next = target.trimEnd('/') + "/" + old.removePrefix(marker)
+                s3.copyObject(CopyObjectRequest.builder().sourceBucket(location.bucket).sourceKey(old).destinationBucket(location.bucket).destinationKey(next).build())
+            }
+            keys.forEach { old -> s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(old).build()) }
+            s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(marker).build())
+            s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(target.trimEnd('/') + "/").build(), S3RequestBody.empty())
+        }
+        Unit
+    }
+
+    override fun close() = io { s3.close() }
 }

@@ -7,8 +7,8 @@ import android.util.LruCache
 import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -158,8 +158,8 @@ fun EntryIcon(e: Entry, selected: Boolean, size: Dp, local: Boolean = true, onTo
     val color = kind.color()
     // Server files: type icon only; thumbnails would download every image.
     val thumb = if (local) rememberThumb(e, 160) else null
-    val touch = if (onToggle != null) Modifier.clip(CircleShape).clickable(role = Role.Checkbox, onClickLabel = if (selected) "Deselect" else "Select", onClick = onToggle) else Modifier
-    Box(touch.size(size + 6.dp), contentAlignment = Alignment.Center) {
+    val touch = if (onToggle != null) Modifier.clip(CircleShape).toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggle() }) else Modifier
+    Box(touch.size(maxOf(size + 6.dp, 36.dp)), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(color.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
@@ -176,6 +176,16 @@ fun EntryIcon(e: Entry, selected: Boolean, size: Dp, local: Boolean = true, onTo
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary) }
         }
+    }
+}
+
+@Composable
+fun IconBadge(icon: ImageVector, color: Color = MaterialTheme.colorScheme.primary, size: Dp = 42.dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(color.copy(alpha = 0.15f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(size * 0.55f), tint = color)
     }
 }
 

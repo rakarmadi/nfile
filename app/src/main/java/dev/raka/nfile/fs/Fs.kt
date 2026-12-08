@@ -5,8 +5,12 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
 data class Entry(
@@ -50,6 +54,76 @@ fun freeName(f: File): File {
         if (!c.exists()) return c
         i++
     }
+}
+
+/** Single path component with no traversal, separators, or NUL bytes. */
+fun isSafeEntryName(name: String): Boolean =
+    name.isNotEmpty() && name != "." && name != ".." && '/' !in name && '\\' !in name && '\u0000' !in name
+
+/** True when [child]'s canonical path is inside [base] (or equals [base] when [allowEqual] is true). */
+fun isWithin(base: File, child: File, allowEqual: Boolean = false): Boolean {
+    val b = base.canonicalFile.toPath()
+    val c = child.canonicalFile.toPath()
+    return c.startsWith(b) && (allowEqual || c != b)
+}
+
+/** Resolves [name] as a direct child of [base], rejecting traversal or separator characters. */
+fun safeChild(base: File, name: String): File {
+    if (!isSafeEntryName(name)) throw IOException("Unsafe file name: $name")
+    val out = File(base, name)
+    if (!isWithin(base, out)) throw IOException("Path escapes target folder: $name")
+    return out
+}
+
+/**
+ * Deletes [file] or directory tree without ever following symbolic links.
+ * Unlike Kotlin's [File.deleteRecursively], a directory symlink is unlinked itself rather than wiping its target.
+ */
+fun deleteTreeNoFollow(file: File): Boolean {
+    val root = file.toPath()
+    if (!Files.exists(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return true
+    var ok = true
+    runCatching {
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(f: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (!runCatching { Files.deleteIfExists(f) }.getOrDefault(false)) ok = false
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(f: Path, exc: IOException): FileVisitResult {
+                if (!runCatching { Files.deleteIfExists(f) }.getOrDefault(false)) ok = false
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(d: Path, exc: IOException?): FileVisitResult {
+                if (!runCatching { Files.deleteIfExists(d) }.getOrDefault(false)) ok = false
+                return FileVisitResult.CONTINUE
+            }
+        })
+    }.onFailure { ok = false }
+    return ok && !Files.exists(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+}
+
+/** Removes any symbolic links found inside [root] without following them. */
+fun stripSymlinks(root: File) {
+    val start = root.toPath()
+    if (!Files.exists(start, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+    Files.walkFileTree(start, object : SimpleFileVisitor<Path>() {
+        override fun visitFile(f: Path, attrs: BasicFileAttributes): FileVisitResult {
+            if (attrs.isSymbolicLink) Files.deleteIfExists(f)
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+            if (attrs.isSymbolicLink) {
+                Files.deleteIfExists(dir)
+                return FileVisitResult.SKIP_SUBTREE
+            }
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun visitFileFailed(f: Path, exc: IOException) = FileVisitResult.CONTINUE
+    })
 }
 
 enum class SortBy(val label: String) { Name("Name"), Size("Size"), Modified("Modified"), Type("Type") }

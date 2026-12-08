@@ -1,5 +1,6 @@
 package dev.raka.nfile.net
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,15 +29,20 @@ object Remotes {
         Proto.FTP -> FtpFs(c, tls = false)
         Proto.FTPS -> FtpFs(c, tls = true)
         Proto.WEBDAV -> DavFs(c, http)
+        Proto.S3 -> S3Fs(c)
     }
 
-    /** Runs [block] on the cached session; a failure on a reused session retries once on a fresh one (servers drop idle sessions). */
+    /** Runs [block] on the cached session; a transport failure on a reused session retries once on a fresh one. */
     suspend fun <T> use(c: Conn, block: (RemoteFs) -> T): T = locks.getOrPut(c.id) { Mutex() }.withLock {
         withContext(Dispatchers.IO) {
             val cached = shared[c.id]
             if (cached != null) {
                 try {
                     return@withContext block(cached)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: NonRetryableIoException) {
+                    throw e
                 } catch (_: Exception) {
                     shared.remove(c.id)
                     runCatching { cached.close() }

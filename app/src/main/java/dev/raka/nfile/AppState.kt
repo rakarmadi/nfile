@@ -25,10 +25,15 @@ import dev.raka.nfile.priv.RootShell
 import dev.raka.nfile.priv.ShizukuShell
 import dev.raka.nfile.net.Conn
 import dev.raka.nfile.net.ConnStore
+import dev.raka.nfile.net.NonRetryableIoException
 import dev.raka.nfile.net.Remotes
 import dev.raka.nfile.net.rjoin
 import dev.raka.nfile.net.rparent
+import dev.raka.nfile.fs.deleteTreeNoFollow
 import dev.raka.nfile.fs.freeName
+import dev.raka.nfile.fs.isWithin
+import dev.raka.nfile.fs.safeChild
+import dev.raka.nfile.fs.stripSymlinks
 import dev.raka.nfile.fs.Entry
 import dev.raka.nfile.fs.LocalFs
 import dev.raka.nfile.fs.Media
@@ -47,6 +52,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.nio.file.AccessDeniedException
+import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 
 /** Decodable by ImageDecoder, shown in the in-app viewer. */
@@ -148,6 +154,8 @@ class AppState(val activity: ComponentActivity) {
     var search by mutableStateOf<SearchState?>(null)
     // Canonical: /data/user/0 is a symlink; prefix checks below compare canonical paths.
     private val zipCache = File(activity.cacheDir, "zip").canonicalFile
+    private val netCache = File(activity.cacheDir, "net").canonicalFile
+    private val privCache = File(activity.cacheDir, "priv").canonicalFile
     var volumes by mutableStateOf(Volumes.list(ctx))
     val primary: Volume? get() = volumes.firstOrNull { it.primary } ?: volumes.firstOrNull()
     val panes = List(2) { PaneState(Location.Dir(primary?.path ?: "/sdcard")) }
@@ -186,9 +194,13 @@ class AppState(val activity: ComponentActivity) {
         }
         scope.launch(Dispatchers.IO) {
             TrashBin.purgeExpired(volumes.map { it.path })
-            // Entries opened from archives; external viewers may still hold today's.
-            zipCache.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000L }?.forEach { it.deleteRecursively() }
-            privTmp?.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000L }?.forEach { it.deleteRecursively() }
+            val stale = System.currentTimeMillis() - 86_400_000L
+            // Entries opened from archives/servers/privileged locations; external viewers may still hold today's.
+            listOf(zipCache, netCache, privCache).forEach { dir ->
+                dir.listFiles()?.filter { it.lastModified() < stale }?.forEach { deleteTreeNoFollow(it) }
+            }
+            // Remove any legacy external-storage privileged preview directory.
+            primary?.let { File(it.path, ".nfile-tmp") }?.takeIf { it.exists() }?.let { deleteTreeNoFollow(it) }
         }
     }
 
@@ -225,15 +237,23 @@ class AppState(val activity: ComponentActivity) {
     private fun remoteOf(tab: TabState) = (tab.location as? Location.Remote)?.let { conn(it.connId) }
 
     fun saveConn(c: Conn) {
-        conns = if (conns.any { it.id == c.id }) conns.map { if (it.id == c.id) c else it } else conns + c
-        connStore.save(conns)
-        Remotes.forget(c.id)
+        val next = if (conns.any { it.id == c.id }) conns.map { if (it.id == c.id) c else it } else conns + c
+        runCatching { connStore.save(next) }
+            .onSuccess {
+                conns = next
+                Remotes.forget(c.id)
+            }
+            .onFailure { scope.launch { snackbar.showSnackbar(it.message ?: "Failed to save connection") } }
     }
 
     fun deleteConn(c: Conn) {
-        conns = conns - c
-        connStore.save(conns)
-        Remotes.forget(c.id)
+        val next = conns - c
+        runCatching { connStore.save(next) }
+            .onSuccess {
+                conns = next
+                Remotes.forget(c.id)
+            }
+            .onFailure { scope.launch { snackbar.showSnackbar(it.message ?: "Failed to delete connection") } }
     }
 
     /** Connects, then browses from the server's start folder. */
@@ -482,41 +502,57 @@ class AppState(val activity: ComponentActivity) {
     // Streaming needs a local HTTP proxy for video players; add when that is a real use.
     private fun openRemote(c: Conn, e: Entry) {
         scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            launch { snackbar.showSnackbar("Downloading ${e.name}…", duration = SnackbarDuration.Indefinite) }
-            val r = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = File(ctx.cacheDir, "net/" + Integer.toHexString("${c.id}${e.path}${e.modified}".hashCode())).apply { mkdirs() }
-                    val out = File(dir, e.name)
-                    if (!(out.exists() && out.length() == e.size)) {
-                        Remotes.open(c).use { fs -> fs.read(e.path).use { i -> out.outputStream().use { i.copyTo(it, 1 shl 16) } } }
-                    }
-                    out
-                }
+            val dir = File(netCache, Integer.toHexString("${c.id}${e.path}${e.modified}".hashCode()))
+            val out = runCatching { dir.mkdirs(); safeChild(dir, e.name) }.getOrElse {
+                snackbar.showSnackbar(it.message ?: "Unsafe file name")
+                return@launch
             }
-            snackbar.currentSnackbarData?.dismiss()
+            val alreadyCached = out.exists() && out.length() == e.size
+            val barJob = if (alreadyCached) null else launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar("Downloading ${e.name}…", duration = SnackbarDuration.Indefinite)
+            }
+            val r = try {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (!alreadyCached) {
+                            Remotes.open(c).use { fs -> fs.read(e.path).use { i -> out.outputStream().use { i.copyTo(it, 1 shl 16) } } }
+                        }
+                        out
+                    }
+                }
+            } finally {
+                barJob?.cancel()
+                snackbar.currentSnackbarData?.dismiss()
+            }
             r.onSuccess { openFile(it.path) }.onFailure { snackbar.showSnackbar(it.message ?: "Download failed") }
         }
     }
 
-    /** Readable copies of files from Android/data etc.: the shell copies them here, then we open the copy. */
-    private val privTmp: File? get() = primary?.let { File(it.path, ".nfile-tmp") }
-
+    /** Copies privileged files into app-private cache (never shared external storage) before opening. */
     private fun openPrivileged(e: Entry) {
-        val tmp = privTmp ?: return
         scope.launch {
             val r = runCatching {
-                val dir = File(tmp, Integer.toHexString(e.path.hashCode()))
-                Priv.run("mkdir -p ${Priv.q(dir.path)} && cp -- ${Priv.q(e.path)} ${Priv.q(dir.path)}/")
-                File(dir, e.name).path
+                val dir = File(privCache, Integer.toHexString(e.path.hashCode())).apply { mkdirs() }
+                val out = safeChild(dir, e.name)
+                Priv.copyOut(e.path, out)
+                out.path
             }
             r.onSuccess { openFile(it) }.onFailure { snackbar.showSnackbar(it.message ?: "Failed to open") }
         }
     }
 
+    private fun isCachedCopy(path: String): Boolean {
+        val canonical = runCatching { File(path).canonicalPath }.getOrDefault(path)
+        return canonical.startsWith(zipCache.path + File.separator) ||
+            canonical.startsWith(privCache.path + File.separator) ||
+            canonical.startsWith(netCache.path + File.separator)
+    }
+
     /** In-app viewer when we have one, archives as folders, APKs to the installer, the rest to other apps. */
     fun openFile(path: String, tab: TabState? = null, siblings: List<Entry> = emptyList()) {
         val ext = path.substringAfterLast('.', "").lowercase()
+        val cached = isCachedCopy(path)
         when {
             ext in Archive.OPEN && tab != null -> navigate(tab, Location.Archive(path, ""))
             ext == "apk" -> Intents.install(activity, path)
@@ -525,8 +561,8 @@ class AppState(val activity: ComponentActivity) {
                 viewer = Viewer.Image(imgs, imgs.indexOf(path).coerceAtLeast(0))
             }
             ext == "pdf" -> viewer = Viewer.Pdf(path)
-            ext in TextFiles.EXTS -> viewer = Viewer.Text(path, editable = !path.startsWith(zipCache.path) && privTmp?.let { path.startsWith(it.path) } != true)
-            else -> Intents.view(activity, path)
+            ext in TextFiles.EXTS -> viewer = Viewer.Text(path, editable = !cached)
+            else -> Intents.view(activity, path, writable = !cached)
         }
     }
 
@@ -549,7 +585,7 @@ class AppState(val activity: ComponentActivity) {
                     val item = idx.files[inner] ?: throw IOException("Not found in archive")
                     val dir = File(zipCache, Integer.toHexString("$archive@${File(archive).lastModified()}".hashCode()))
                     val out = File(dir, inner)
-                    if (!(out.exists() && out.length() == item.size)) {
+                    if (!(out.exists() && out.length() == item.size && !Files.isSymbolicLink(out.toPath()))) {
                         val list = File(zipCache, "open.txt").also { zipCache.mkdirs() }
                         val res = SevenZip.run(
                             listOf("x", "-y", "-bso0", "-spd", "-scsUTF-8", "-o${dir.path}") + SevenZip.pw(Archive.passwords[archive]) +
@@ -559,6 +595,10 @@ class AppState(val activity: ComponentActivity) {
                             if (res.needsPassword) Archive.passwords.remove(archive)
                             throw IOException(res.message)
                         }
+                        stripSymlinks(dir)
+                    }
+                    if (!out.exists() || Files.isSymbolicLink(out.toPath()) || !isWithin(dir, out)) {
+                        throw IOException("Entry cannot be opened safely")
                     }
                     out
                 }
@@ -650,7 +690,8 @@ class AppState(val activity: ComponentActivity) {
     fun showLicenses() {
         scope.launch {
             val f = withContext(Dispatchers.IO) {
-                File(ctx.cacheDir, "licenses.txt").also { out -> ctx.assets.open("licenses.txt").use { i -> out.outputStream().use { i.copyTo(it) } } }
+                privCache.mkdirs()
+                File(privCache, "licenses.txt").also { out -> ctx.assets.open("licenses.txt").use { i -> out.outputStream().use { i.copyTo(it) } } }
             }
             viewer = Viewer.Text(f.path, editable = false)
         }
@@ -693,7 +734,7 @@ class AppState(val activity: ComponentActivity) {
             if (remote != null) {
                 val to = rjoin(rparent(e.path), name)
                 Remotes.use(remote) { fs ->
-                    if (fs.stat(to) != null) throw IOException("“$name” already exists")
+                    if (fs.stat(to) != null) throw NonRetryableIoException("“$name” already exists")
                     fs.rename(e.path, to)
                 }
                 return@io
@@ -716,7 +757,7 @@ class AppState(val activity: ComponentActivity) {
             if (remote != null) {
                 val p = rjoin(dir, name)
                 Remotes.use(remote) { fs ->
-                    if (fs.stat(p) != null) throw IOException("“$name” already exists")
+                    if (fs.stat(p) != null) throw NonRetryableIoException("“$name” already exists")
                     if (folder) fs.mkdir(p) else fs.write(p, 0) {}
                 }
                 return@io

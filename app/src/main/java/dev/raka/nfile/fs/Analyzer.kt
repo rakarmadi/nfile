@@ -144,7 +144,7 @@ object Analyzer {
     }
 
     private fun hash(path: String, limit: Long): String? = runCatching {
-        val md = MessageDigest.getInstance("MD5")
+        val md = MessageDigest.getInstance("SHA-256")
         val buf = ByteArray(1 shl 16)
         var left = limit
         FileInputStream(path).use { input ->

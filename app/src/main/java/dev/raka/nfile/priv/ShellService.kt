@@ -1,5 +1,7 @@
 package dev.raka.nfile.priv
 
+import android.os.ParcelFileDescriptor
+import java.io.File
 import kotlin.system.exitProcess
 
 /** Instantiated by Shizuku (by class name, see proguard-rules.pro) in a process running as shell. */
@@ -12,4 +14,7 @@ class ShellService : IShellService.Stub() {
         val out = p.inputStream.bufferedReader().readText()
         return "${p.waitFor()}\n$out"
     }
+
+    override fun openRead(path: String): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
 }

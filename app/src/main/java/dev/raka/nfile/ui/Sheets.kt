@@ -39,6 +39,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -321,7 +323,14 @@ private fun PropsSheet(s: AppState, e: Entry, onDismiss: () -> Unit) {
             SheetAction(Icons.Filled.ContentCopy, "Copy", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), false) })
             SheetAction(Icons.Filled.ContentCut, "Move", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), true) })
             SheetAction(Icons.Filled.ContentCopy, "Copy path", act { s.copyPath(e.path) })
-            SheetAction(Icons.Filled.Delete, "Delete", act { s.trash(listOf(e.path)) })
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            val permanent = dev.raka.nfile.priv.Priv.restricted(e.path, s.volumes)
+            SheetAction(
+                Icons.Filled.Delete,
+                if (permanent) "Delete permanently" else "Delete",
+                act { s.trash(listOf(e.path)) },
+                destructive = true,
+            )
         }
     }
 }
@@ -335,10 +344,11 @@ private fun Kv(key: String, value: String, mono: Boolean = false, onClick: (() -
 }
 
 @Composable
-private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit, destructive: Boolean = false) {
+    val fg = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified
     ListItem(
-        headlineContent = { Text(label) },
-        leadingContent = { Icon(icon, null) },
+        headlineContent = { Text(label, color = fg) },
+        leadingContent = { Icon(icon, null, tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
         modifier = Modifier.clickable(onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     )
@@ -421,10 +431,12 @@ private fun OpsSheet(onDismiss: () -> Unit) {
     val ops by Ops.status.collectAsStateWithLifecycle()
     LaunchedEffect(ops.isEmpty()) { if (ops.isEmpty()) onDismiss() }
     ModalBottomSheet(onDismiss) {
-        Text("Running operations", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
-        Text("Keeps running in the background via a notification.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ops.forEach { OpCard(it) }
-        Spacer(Modifier.height(24.dp))
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Running operations", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
+            Text("Keeps running in the background via a notification.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ops.forEach { OpCard(it) }
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
@@ -462,7 +474,7 @@ private fun OpCard(op: OpStatus) {
 
 @Composable
 private fun ConflictDialog(c: Conflict) {
-    var all by remember(c) { mutableStateOf(true) }
+    var all by remember(c) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = {},
         title = { Text(if (c.merge) "Folder “${c.name}” already exists" else "“${c.name}” already exists") },
@@ -482,9 +494,17 @@ private fun ConflictDialog(c: Conflict) {
         },
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { c.answer(Resolution.Overwrite, all) }, Modifier.fillMaxWidth()) { Text(if (c.merge) "Merge" else "Overwrite") }
-                OutlinedButton(onClick = { c.answer(Resolution.Rename, all) }, Modifier.fillMaxWidth()) { Text("Rename") }
-                OutlinedButton(onClick = { c.answer(Resolution.Skip, all) }, Modifier.fillMaxWidth()) { Text("Skip") }
+                if (c.merge) {
+                    FilledTonalButton(onClick = { c.answer(Resolution.Overwrite, all) }, Modifier.fillMaxWidth()) { Text("Merge") }
+                    OutlinedButton(onClick = { c.answer(Resolution.Rename, all) }, Modifier.fillMaxWidth()) { Text("Rename") }
+                    OutlinedButton(onClick = { c.answer(Resolution.Skip, all) }, Modifier.fillMaxWidth()) { Text("Skip") }
+                } else {
+                    FilledTonalButton(onClick = { c.answer(Resolution.Rename, all) }, Modifier.fillMaxWidth()) { Text("Rename") }
+                    OutlinedButton(onClick = { c.answer(Resolution.Skip, all) }, Modifier.fillMaxWidth()) { Text("Skip") }
+                    OutlinedButton(onClick = { c.answer(Resolution.Overwrite, all) }, Modifier.fillMaxWidth()) {
+                        Text("Overwrite", color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
         },
     )

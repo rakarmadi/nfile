@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 class OpService : Service() {
     private val scope = MainScope()
     private var job: Job? = null
+    private var lastStartId = 0
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onCreate() {
@@ -29,6 +30,7 @@ class OpService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val id = intent?.getLongExtra(EXTRA_ID, -1) ?: -1
         when (intent?.action) {
             ACTION_PAUSE -> Ops.togglePause(id)
@@ -40,7 +42,7 @@ class OpService : Service() {
             Ops.status.combine(Ops.conflict) { s, c -> s to c }.collect { (list, conflict) ->
                 if (list.isEmpty()) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    stopSelf(lastStartId)
                 } else {
                     nm.notify(NOTIF_ID, build(list.first(), conflict))
                 }

@@ -136,8 +136,8 @@ fun PhoneFiles(s: AppState) {
     Column(Modifier.fillMaxSize()) {
         if (selecting) SelectionTopBar(s, tab) else FilesTopBar(s, tab)
         Breadcrumbs(s, tab, Modifier.padding(horizontal = 12.dp))
-        TabsRow(s, s.pane)
-        SortBar(s, tab)
+        if (!selecting && s.pane.tabs.size > 1) TabsRow(s, s.pane)
+        if (!selecting) SortBar(s, tab)
         HorizontalDivider()
         Box(Modifier.weight(1f)) {
             EntryList(s, tab, wide = false)
@@ -207,6 +207,8 @@ private fun SelectionTopBar(s: AppState, tab: TabState) {
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
     )
 }
@@ -251,10 +253,10 @@ private fun SelectionActions(s: AppState, tab: TabState) {
     val sel = tab.selectedEntries()
     val zip = tab.location as? Location.Archive
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceAround) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp)) {
             if (zip != null) {
-                ActionButton(Icons.Filled.ContentCopy, "Extract to…") { s.setClip(tab, move = false) }
-                ActionButton(Icons.Filled.Unarchive, "Extract here") {
+                ActionButton(Icons.Filled.ContentCopy, "Extract to…", Modifier.weight(1f)) { s.setClip(tab, move = false) }
+                ActionButton(Icons.Filled.Unarchive, "Extract here", Modifier.weight(1f)) {
                     File(zip.archive).parent?.let { dir ->
                         Ops.enqueue(s.ctx, Op.Extract(zip.archive, sel.mapNotNull { Archive.split(it.path)?.inner }, dir))
                         tab.selected = emptySet()
@@ -262,14 +264,13 @@ private fun SelectionActions(s: AppState, tab: TabState) {
                 }
                 return@Row
             }
-            ActionButton(Icons.Filled.ContentCopy, "Copy") { s.setClip(tab, move = false) }
-            ActionButton(Icons.Filled.ContentCut, "Move") { s.setClip(tab, move = true) }
+            ActionButton(Icons.Filled.ContentCopy, "Copy", Modifier.weight(1f)) { s.setClip(tab, move = false) }
+            ActionButton(Icons.Filled.ContentCut, "Move", Modifier.weight(1f)) { s.setClip(tab, move = true) }
             val local = tab.location !is Location.Remote
-            ActionButton(Icons.Filled.Share, "Share", enabled = local && sel.any { !it.isDir }) { Intents.share(s.activity, sel) }
-            ActionButton(Icons.Filled.FolderZip, "Compress", enabled = local && sel.isNotEmpty()) { s.dialog = Dialog.Compress(sel.map { it.path }, sel[0].parent) }
-            ActionButton(Icons.Filled.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { s.trash(sel.map { it.path }) }
-            Box {
-                ActionButton(Icons.Filled.MoreVert, "More") { more = true }
+            ActionButton(Icons.Filled.Share, "Share", Modifier.weight(1f), enabled = local && sel.any { !it.isDir }) { Intents.share(s.activity, sel) }
+            ActionButton(Icons.Filled.Delete, "Delete", Modifier.weight(1f), tint = MaterialTheme.colorScheme.error) { s.trash(sel.map { it.path }) }
+            Box(Modifier.weight(1f)) {
+                ActionButton(Icons.Filled.MoreVert, "More", Modifier.fillMaxWidth()) { more = true }
                 DropdownMenu(more, { more = false }) {
                     val one = sel.singleOrNull()
                     if (one != null) {
@@ -282,7 +283,11 @@ private fun SelectionActions(s: AppState, tab: TabState) {
                             MenuItem("Open with…", Icons.AutoMirrored.Filled.OpenInNew) { more = false; Intents.view(s.activity, one.path, chooser = true) }
                         }
                     }
-                    MenuItem("Delete permanently", Icons.Filled.DeleteForever) { more = false; s.deleteForever(sel.map { it.path }) }
+                    if (local && sel.isNotEmpty()) {
+                        MenuItem("Compress", Icons.Filled.FolderZip) { more = false; s.dialog = Dialog.Compress(sel.map { it.path }, sel[0].parent) }
+                    }
+                    HorizontalDivider()
+                    MenuItem("Delete permanently", Icons.Filled.DeleteForever, destructive = true) { more = false; s.deleteForever(sel.map { it.path }) }
                 }
             }
         }
@@ -304,10 +309,10 @@ private fun ArchiveBar(s: AppState, archive: String) {
 }
 
 @Composable
-private fun ActionButton(icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = Color.Unspecified, onClick: () -> Unit) {
+private fun ActionButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = Color.Unspecified, onClick: () -> Unit) {
     val color = if (!enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) else if (tint != Color.Unspecified) tint else MaterialTheme.colorScheme.onSurface
     Column(
-        Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 4.dp, vertical = 6.dp).width(54.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, tint = color)
@@ -331,12 +336,16 @@ private fun PasteBar(s: AppState, tab: TabState) {
 }
 
 @Composable
-fun TabsRow(s: AppState, pane: PaneState) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+fun TabsRow(s: AppState, pane: PaneState, showAdd: Boolean = false) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         pane.tabs.forEachIndexed { i, t ->
             val on = i == pane.active
             Row(
-                Modifier.clip(RoundedCornerShape(10.dp))
+                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable { s.selectTab(pane, i) }
                     .padding(start = 12.dp, end = if (pane.tabs.size > 1) 2.dp else 12.dp),
@@ -347,8 +356,18 @@ fun TabsRow(s: AppState, pane: PaneState) {
                     color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 )
                 if (pane.tabs.size > 1) {
-                    IconButton(onClick = { s.closeTab(pane, i) }, Modifier.size(32.dp)) { Icon(Icons.Filled.Close, "Close tab", Modifier.size(16.dp)) }
+                    IconButton(onClick = { s.closeTab(pane, i) }, Modifier.size(40.dp)) {
+                        Icon(
+                            Icons.Filled.Close, "Close tab", Modifier.size(16.dp),
+                            tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+            }
+        }
+        if (showAdd) {
+            IconButton(onClick = { s.newTab(pane) }, Modifier.size(40.dp)) {
+                Icon(Icons.Filled.Add, "New tab", Modifier.size(20.dp))
             }
         }
     }
@@ -427,11 +446,11 @@ private class RowInput {
 private val childCounts = LruCache<String, Int>(2048)
 
 @Composable
-fun EntryList(s: AppState, tab: TabState, wide: Boolean, modifier: Modifier = Modifier) {
+fun EntryList(s: AppState, tab: TabState, wide: Boolean, modifier: Modifier = Modifier, paneActive: Boolean = true) {
     Box(modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = tab.list) {
             itemsIndexed(tab.entries, key = { _, e -> e.path }) { i, e ->
-                EntryRow(s, tab, i, e, wide, selected = e.path in tab.selected, cursor = i == tab.cursor)
+                EntryRow(s, tab, i, e, wide, selected = e.path in tab.selected, cursor = i == tab.cursor, paneActive = paneActive)
             }
             item { Spacer(Modifier.height(if (wide) 24.dp else 88.dp)) }
         }
@@ -444,7 +463,7 @@ fun EntryList(s: AppState, tab: TabState, wide: Boolean, modifier: Modifier = Mo
 }
 
 @Composable
-private fun EntryRow(s: AppState, tab: TabState, i: Int, e: Entry, wide: Boolean, selected: Boolean, cursor: Boolean) {
+private fun EntryRow(s: AppState, tab: TabState, i: Int, e: Entry, wide: Boolean, selected: Boolean, cursor: Boolean, paneActive: Boolean) {
     val cs = MaterialTheme.colorScheme
     val input = remember { RowInput() }
     var menuAt by remember { mutableStateOf<Offset?>(null) }
@@ -501,27 +520,32 @@ private fun EntryRow(s: AppState, tab: TabState, i: Int, e: Entry, wide: Boolean
         onLongClick = if (wide) null else ({ s.toggle(tab, i) }),
         onDoubleClick = if (wide) ({ s.open(tab, e) }) else null,
     )
-    if (cursor && wide) mod = mod.border(1.dp, cs.primary)
+    if (cursor && wide && paneActive) mod = mod.border(1.dp, cs.primary)
 
     Box(mod) {
         if (wide) TableRow(e, selected, tab, s, i) else PhoneRow(s, tab, i, e, selected)
         val at = menuAt
         if (at != null) {
             val density = LocalDensity.current
-            ContextMenu(s, tab, onDismiss = { menuAt = null }, offset = with(density) { DpOffset(at.x.toDp(), at.y.toDp() - (if (wide) 36.dp else 64.dp)) })
+            ContextMenu(s, tab, onDismiss = { menuAt = null }, offset = with(density) { DpOffset(at.x.toDp(), at.y.toDp() - (if (wide) 40.dp else 64.dp)) })
         }
     }
 }
 
 @Composable
 private fun PhoneRow(s: AppState, tab: TabState, i: Int, e: Entry, selected: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val fg = if (selected) cs.onPrimaryContainer else cs.onSurface
+    val sub = if (selected) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant
     Row(Modifier.heightIn(min = 64.dp).padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         EntryIcon(e, selected, 42.dp, local = tab.location !is Location.Remote) { s.toggle(tab, i) }
         Column(Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)) {
-            Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(meta(s, tab, e), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(e.name, style = MaterialTheme.typography.bodyLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(meta(s, tab, e), style = MaterialTheme.typography.bodySmall, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (tab.location !is Location.Archive && tab.location !is Location.Remote) IconButton(onClick = { s.dialog = Dialog.Props(e) }) { Icon(Icons.Filled.MoreVert, "Options for ${e.name}") }
+        if (tab.location !is Location.Archive && tab.location !is Location.Remote) {
+            IconButton(onClick = { s.dialog = Dialog.Props(e) }) { Icon(Icons.Filled.MoreVert, "Options for ${e.name}", tint = fg) }
+        }
     }
 }
 
@@ -539,7 +563,7 @@ private fun meta(s: AppState, tab: TabState, e: Entry): String {
 @Composable
 private fun TableRow(e: Entry, selected: Boolean, tab: TabState, s: AppState, i: Int) {
     val color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    Row(Modifier.height(36.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         EntryIcon(e, selected, 24.dp, local = tab.location !is Location.Remote) { s.toggle(tab, i) }
         Text(e.name, Modifier.weight(1f).padding(start = 6.dp), color = color, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(if (e.isDir) "" else Fmt.size(e.size), Modifier.width(88.dp), color = color, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, maxLines = 1)
@@ -553,44 +577,45 @@ private fun ContextMenu(s: AppState, tab: TabState, onDismiss: () -> Unit, offse
     val one = targets.singleOrNull()
     fun run(f: () -> Unit) = { onDismiss(); f() }
     DropdownMenu(true, onDismiss, offset = offset) {
-        if (one != null) MenuItem("Open", Icons.AutoMirrored.Filled.OpenInNew, "Enter", run { s.open(tab, one) })
+        if (one != null) MenuItem("Open", Icons.AutoMirrored.Filled.OpenInNew, "Enter", onClick = run { s.open(tab, one) })
         val zip = tab.location as? Location.Archive
         if (zip != null) {
-            MenuItem("Copy (extract)", Icons.Filled.ContentCopy, "Ctrl+C", run { s.setClip(tab, false) })
-            if (s.wide) MenuItem("Extract to other pane", Icons.Filled.ViewColumn, "F5", run { s.toOtherPane(false) })
+            MenuItem("Copy (extract)", Icons.Filled.ContentCopy, "Ctrl+C", onClick = run { s.setClip(tab, false) })
+            if (s.wide) MenuItem("Extract to other pane", Icons.Filled.ViewColumn, "F5", onClick = run { s.toOtherPane(false) })
             return@DropdownMenu
         }
         val remote = tab.location is Location.Remote
-        if (!remote && one != null && !one.isDir) MenuItem("Open with…", Icons.AutoMirrored.Filled.OpenInNew, null, run { Intents.view(s.activity, one.path, chooser = true) })
+        if (!remote && one != null && !one.isDir) MenuItem("Open with…", Icons.AutoMirrored.Filled.OpenInNew, onClick = run { Intents.view(s.activity, one.path, chooser = true) })
         HorizontalDivider()
-        MenuItem("Copy", Icons.Filled.ContentCopy, "Ctrl+C", run { s.setClip(tab, false) })
-        MenuItem("Cut", Icons.Filled.ContentCut, "Ctrl+X", run { s.setClip(tab, true) })
-        if (s.clip != null && tab.target != null) MenuItem("Paste", Icons.Filled.ContentPaste, "Ctrl+V", run { s.paste(tab) })
+        MenuItem("Copy", Icons.Filled.ContentCopy, "Ctrl+C", onClick = run { s.setClip(tab, false) })
+        MenuItem("Cut", Icons.Filled.ContentCut, "Ctrl+X", onClick = run { s.setClip(tab, true) })
+        if (s.clip != null && tab.target != null) MenuItem("Paste", Icons.Filled.ContentPaste, "Ctrl+V", onClick = run { s.paste(tab) })
         if (s.wide) {
-            MenuItem("Copy to other pane", Icons.Filled.ViewColumn, "F5", run { s.toOtherPane(false) })
-            MenuItem("Move to other pane", Icons.AutoMirrored.Filled.DriveFileMove, "F6", run { s.toOtherPane(true) })
+            MenuItem("Copy to other pane", Icons.Filled.ViewColumn, "F5", onClick = run { s.toOtherPane(false) })
+            MenuItem("Move to other pane", Icons.AutoMirrored.Filled.DriveFileMove, "F6", onClick = run { s.toOtherPane(true) })
         }
-        if (one != null) MenuItem("Rename", Icons.Filled.Edit, "F2", run { s.dialog = Dialog.Rename(one) })
+        if (one != null) MenuItem("Rename", Icons.Filled.Edit, "F2", onClick = run { s.dialog = Dialog.Rename(one) })
         if (!remote && one != null && one.isDir) {
-            MenuItem(if (one.path in s.bookmarks) "Remove bookmark" else "Bookmark", Icons.Filled.StarBorder, null, run { s.toggleBookmark(one.path) })
+            MenuItem(if (one.path in s.bookmarks) "Remove bookmark" else "Bookmark", Icons.Filled.StarBorder, onClick = run { s.toggleBookmark(one.path) })
         }
         val local = !remote
-        if (local && targets.any { !it.isDir }) MenuItem("Share", Icons.Filled.Share, null, run { Intents.share(s.activity, targets) })
-        if (local && targets.isNotEmpty()) MenuItem("Compress…", Icons.Filled.FolderZip, null, run { s.dialog = Dialog.Compress(targets.map { it.path }, targets[0].parent) })
-        if (local && one != null && one.ext in Archive.OPEN) MenuItem("Extract here", Icons.Filled.Unarchive, null, run { s.extractHere(one.path) })
+        if (local && targets.any { !it.isDir }) MenuItem("Share", Icons.Filled.Share, onClick = run { Intents.share(s.activity, targets) })
+        if (local && targets.isNotEmpty()) MenuItem("Compress…", Icons.Filled.FolderZip, onClick = run { s.dialog = Dialog.Compress(targets.map { it.path }, targets[0].parent) })
+        if (local && one != null && one.ext in Archive.OPEN) MenuItem("Extract here", Icons.Filled.Unarchive, onClick = run { s.extractHere(one.path) })
         HorizontalDivider()
-        if (local && one != null) MenuItem("Properties", Icons.Filled.Info, "Alt+Enter", run { s.dialog = Dialog.Props(one) })
-        MenuItem("Delete", Icons.Filled.Delete, "Del", run { s.trash(targets.map { it.path }) })
-        MenuItem("Delete permanently", Icons.Filled.DeleteForever, "Shift+Del", run { s.deleteForever(targets.map { it.path }) })
+        if (local && one != null) MenuItem("Properties", Icons.Filled.Info, "Alt+Enter", onClick = run { s.dialog = Dialog.Props(one) })
+        MenuItem("Delete", Icons.Filled.Delete, "Del", destructive = true, onClick = run { s.trash(targets.map { it.path }) })
+        MenuItem("Delete permanently", Icons.Filled.DeleteForever, "Shift+Del", destructive = true, onClick = run { s.deleteForever(targets.map { it.path }) })
     }
 }
 
 @Composable
-fun MenuItem(text: String, icon: ImageVector, shortcut: String? = null, onClick: () -> Unit) {
+fun MenuItem(text: String, icon: ImageVector, shortcut: String? = null, destructive: Boolean = false, onClick: () -> Unit) {
+    val fg = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified
     DropdownMenuItem(
-        text = { Text(text) },
+        text = { Text(text, color = fg) },
         onClick = onClick,
-        leadingIcon = { Icon(icon, null) },
+        leadingIcon = { Icon(icon, null, tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingIcon = shortcut?.let { { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
     )
 }
@@ -622,7 +647,7 @@ fun PaneView(s: AppState, index: Int, modifier: Modifier = Modifier) {
         },
     ) {
         Box(Modifier.fillMaxWidth().height(3.dp).background(if (active) cs.primary else Color.Transparent))
-        TabsRow(s, pane)
+        TabsRow(s, pane, showAdd = true)
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { s.back(tab) }, enabled = tab.backStack.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             IconButton(onClick = { s.up(tab) }, enabled = s.canGoUp(tab)) { Icon(Icons.Filled.ArrowUpward, "Parent folder") }
@@ -632,7 +657,7 @@ fun PaneView(s: AppState, index: Int, modifier: Modifier = Modifier) {
         }
         HeaderRow(s)
         HorizontalDivider()
-        EntryList(s, tab, wide = true, modifier = Modifier.weight(1f).dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget))
+        EntryList(s, tab, wide = true, modifier = Modifier.weight(1f).dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget), paneActive = active)
         HorizontalDivider()
         val sel = tab.selectedEntries()
         val vol = tab.dir?.let { Volumes.of(s.volumes, it) }

@@ -7,7 +7,12 @@ import android.provider.OpenableColumns
 import dev.raka.nfile.fs.TrashBin
 import dev.raka.nfile.fs.Volume
 import dev.raka.nfile.fs.Volumes
+import dev.raka.nfile.fs.deleteTreeNoFollow
 import dev.raka.nfile.fs.freeName
+import dev.raka.nfile.fs.isSafeEntryName
+import dev.raka.nfile.fs.isWithin
+import dev.raka.nfile.fs.safeChild
+import dev.raka.nfile.fs.stripSymlinks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +89,15 @@ class Conflict(val name: String, val merge: Boolean, val srcSize: Long, val srcM
     fun answer(r: Resolution, applyToAll: Boolean) = answer.complete(r to applyToAll)
 }
 
+internal class ConflictPolicies {
+    var folder: Resolution? = null
+    var file: Resolution? = null
+    fun get(merge: Boolean): Resolution? = if (merge) folder else file
+    fun set(merge: Boolean, r: Resolution) {
+        if (merge) folder = r else file = r
+    }
+}
+
 private class Task(val id: Long, val op: Op, val title: String, val detail: String, val bytes: Boolean) {
     @Volatile var done = 0L
     @Volatile var total = 0L
@@ -93,7 +107,7 @@ private class Task(val id: Long, val op: Op, val title: String, val detail: Stri
     var lastDone = 0L
     var speed = 0L
     val paused = MutableStateFlow(false)
-    var policy: Resolution? = null
+    val policies = ConflictPolicies()
     var job: Job? = null
     val errors = ArrayList<String>()
 
@@ -268,10 +282,16 @@ object Ops {
     // dialog here if overwriting inside Android/data turns out to matter.
     private suspend fun privileged(t: Task, op: Op): OpResult = when (op) {
         is Op.Copy -> {
+            val destNorm = op.destDir.trimEnd('/')
+            val verb = if (op.move) "move" else "copy"
+            for (s in op.srcs) {
+                val srcNorm = s.trimEnd('/')
+                if (destNorm == srcNorm || destNorm.startsWith("$srcNorm/")) throw IOException("cannot $verb a folder into itself")
+            }
             val n = eachItem(t, op.srcs, { File(it).name }) { src ->
-                var dst = "${op.destDir.trimEnd('/')}/${File(src).name}"
+                var dst = "$destNorm/${File(src).name}"
                 if (dst == src && op.move) return@eachItem
-                if (Priv.exists(dst)) dst = Priv.freeName(dst, isDir = false)
+                if (Priv.exists(dst)) dst = Priv.freeName(dst, isDir = Priv.isDir(src))
                 Priv.run((if (op.move) "mv -- " else "cp -r -- ") + "${Priv.q(src)} ${Priv.q(dst)}")
             }.size
             t.result("$n items ${if (op.move) "moved" else "copied"} to ${File(op.destDir).name}")
@@ -295,7 +315,7 @@ object Ops {
         }
         is Op.Delete -> {
             val n = eachItem(t, op.paths, { File(it).name }) { p ->
-                if (!File(p).deleteRecursively()) throw IOException("failed to delete")
+                if (!deleteTreeNoFollow(File(p))) throw IOException("failed to delete")
             }.size
             t.result("$n items permanently deleted")
         }
@@ -364,7 +384,7 @@ object Ops {
                         return false
                     }
                     Resolution.Rename -> dst = freeName(dst)
-                    Resolution.Overwrite -> if (!merge && !dst.deleteRecursively()) throw IOException("failed to overwrite")
+                    Resolution.Overwrite -> if (!merge && !deleteTreeNoFollow(dst)) throw IOException("failed to overwrite")
                 }
             }
             if (move && sameVolume && !dst.exists()) {
@@ -421,13 +441,13 @@ object Ops {
         resolve(t, name, srcSize, srcModified, dst.length(), dst.lastModified(), merge)
 
     private suspend fun resolve(t: Task, name: String, srcSize: Long, srcModified: Long, dstSize: Long, dstModified: Long, merge: Boolean): Resolution {
-        t.policy?.let { return it }
+        t.policies.get(merge)?.let { return it }
         val c = Conflict(name, merge, srcSize, srcModified, dstSize, dstModified)
         val (r, all) = conflictLock.withLock {
             conflict.value = c
             try { c.answer.await() } finally { conflict.value = null }
         }
-        if (all) t.policy = r
+        if (all) t.policies.set(merge, r)
         return r
     }
 
@@ -437,6 +457,8 @@ object Ops {
      */
     private suspend fun network(t: Task, op: Op.Transfer): OpResult {
         val job = currentCoroutineContext().job
+        val sameServer = op.from?.id == op.to?.id
+        val localDestRoot = if (op.to == null) File(op.destDir) else null
         val src = op.from?.let { withContext(Dispatchers.IO) { Remotes.open(it) } } ?: LocalStore
         val dst = try {
             op.to?.let { withContext(Dispatchers.IO) { Remotes.open(it) } } ?: LocalStore
@@ -447,9 +469,25 @@ object Ops {
         try {
             t.current = "Calculating…"
             val roots = op.srcs.mapNotNull { p -> src.stat(p).also { if (it == null) t.errors += "${p.substringAfterLast('/')}: not found" } }
+            if (sameServer) {
+                val destNorm = op.destDir.trimEnd('/')
+                val verb = if (op.move) "move" else "copy"
+                for (e in roots) {
+                    val srcNorm = e.path.trimEnd('/')
+                    if (e.isDir && (destNorm == srcNorm || destNorm.startsWith("$srcNorm/"))) {
+                        throw IOException("cannot $verb a folder into itself")
+                    }
+                }
+            }
             t.total = roots.sumOf { treeSize(src, it, job) }
             var ok = 0
-            for (e in roots) if (send(t, job, src, e, dst, rjoin(op.destDir, e.name), op.move)) ok++
+            for (e in roots) {
+                if (!isSafeEntryName(e.name)) {
+                    t.errors += "${e.name}: unsafe file name"
+                    continue
+                }
+                if (send(t, job, src, e, dst, rjoin(op.destDir, e.name), op.move, sameServer, localDestRoot)) ok++
+            }
             return t.result("$ok items ${if (op.move) "moved" else "copied"} to ${op.to?.name ?: "Phone"}")
         } finally {
             src.close()
@@ -462,27 +500,44 @@ object Ops {
         return if (e.isDir) fs.list(e.path).sumOf { treeSize(fs, it, job) } else e.size
     }
 
-    /** Returns true when [e] fully arrived at [target]. */
-    private suspend fun send(t: Task, job: Job, src: RemoteFs, e: Entry, dst: RemoteFs, target0: String, move: Boolean): Boolean {
+    /** Returns true when [e] fully arrived at [target0]. */
+    private suspend fun send(
+        t: Task, job: Job, src: RemoteFs, e: Entry, dst: RemoteFs, target0: String,
+        move: Boolean, sameServer: Boolean, localDestRoot: File?,
+    ): Boolean {
         t.checkpoint()
         var target = target0
         try {
-            val existing = dst.stat(target)
-            if (existing != null) {
-                val merge = e.isDir && existing.isDir
-                when (resolve(t, e.name, e.size, e.modified, existing.size, existing.modified, merge)) {
-                    Resolution.Skip -> {
-                        t.done += if (e.isDir) treeSize(src, e, job) else e.size
-                        return false
+            if (!isSafeEntryName(e.name)) throw IOException("unsafe file name")
+            if (localDestRoot != null && !isWithin(localDestRoot, File(target))) throw IOException("path escapes destination folder")
+            if (sameServer && target.trimEnd('/') == e.path.trimEnd('/')) {
+                if (move) return true
+                target = freeRemoteName(dst, target, e.isDir)
+            } else {
+                val existing = dst.stat(target)
+                if (existing != null) {
+                    val merge = e.isDir && existing.isDir
+                    when (resolve(t, e.name, e.size, e.modified, existing.size, existing.modified, merge)) {
+                        Resolution.Skip -> {
+                            t.done += if (e.isDir) treeSize(src, e, job) else e.size
+                            return false
+                        }
+                        Resolution.Rename -> target = freeRemoteName(dst, target, e.isDir)
+                        Resolution.Overwrite -> if (!merge) dst.deleteTree(existing)
                     }
-                    Resolution.Rename -> target = freeRemoteName(dst, target, e.isDir)
-                    Resolution.Overwrite -> if (!merge) dst.deleteTree(existing)
                 }
             }
             if (e.isDir) {
                 if (dst.stat(target) == null) dst.mkdir(target)
                 var all = true
-                for (c in src.list(e.path)) if (!send(t, job, src, c, dst, rjoin(target, c.name), move)) all = false
+                for (c in src.list(e.path)) {
+                    if (!isSafeEntryName(c.name)) {
+                        t.errors += "${c.name}: unsafe file name"
+                        all = false
+                        continue
+                    }
+                    if (!send(t, job, src, c, dst, rjoin(target, c.name), move, sameServer, localDestRoot)) all = false
+                }
                 if (move && all) src.deleteDir(e.path)
                 return all
             }
@@ -570,15 +625,17 @@ object Ops {
                 if (r.needsPassword) Archive.passwords.remove(op.archive)
                 throw IOException(r.message)
             }
+            stripSymlinks(tmp)
             t.done = t.total
             t.pausable = true
-            val tops = op.inners.flatMap { if (it.isEmpty()) tmp.listFiles().orEmpty().toList() else listOf(File(tmp, it)) }.distinct()
+            val tops = op.inners.flatMap { if (it.isEmpty()) tmp.listFiles().orEmpty().toList() else listOf(File(tmp, it)) }
+                .filter { it.exists() && isWithin(tmp, it) }.distinct()
             var ok = 0
-            for (src in tops) if (src.exists() && transfer(t, src, File(dest, src.name), move = true, sameVolume = true)) ok++
+            for (src in tops) if (transfer(t, src, File(dest, src.name), move = true, sameVolume = true)) ok++
             return t.result("$ok items extracted to ${dest.name}")
         } finally {
             list.delete()
-            tmp.deleteRecursively()
+            deleteTreeNoFollow(tmp)
         }
     }
 
@@ -621,8 +678,9 @@ object Ops {
         var ok = 0
         for ((i, uri) in op.uris.withIndex()) {
             t.checkpoint()
-            val name = meta[i].first.replace('/', '_')
-            var dst = File(op.destDir, name)
+            val rawName = meta[i].first.replace('/', '_').replace('\\', '_').replace('\u0000', '_').trim()
+            val name = if (rawName.isEmpty() || rawName == "." || rawName == "..") "file" else rawName
+            var dst = safeChild(File(op.destDir), name)
             if (dst.exists()) dst = freeName(dst)
             t.current = name
             try {

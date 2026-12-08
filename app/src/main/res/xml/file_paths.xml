@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- Any volume: /storage/emulated/0, USB OTG, SD card. -->
-    <root-path name="root" path="/" />
+    <!-- Storage volumes only (/storage/emulated/0, USB OTG, SD card), never /data/data private files. -->
+    <root-path name="storage" path="storage/" />
+    <!-- Scoped cache directories for opened archive entries, remote downloads, and privileged previews. -->
+    <cache-path name="zip" path="zip/" />
+    <cache-path name="net" path="net/" />
+    <cache-path name="priv" path="priv/" />
 </paths>

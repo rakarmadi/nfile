@@ -90,6 +90,7 @@ object Archive {
             }
         }
         for (it in items) {
+            if (it.isSymlink) continue
             val name = clean(it.path) ?: continue
             if (it.isDir) {
                 ensureDir(name, it.modified)

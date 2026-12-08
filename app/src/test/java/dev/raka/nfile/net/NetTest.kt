@@ -2,7 +2,10 @@ package dev.raka.nfile.net
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.IOException
 
 class NetTest {
     /** Nextcloud-style multistatus: base path with spaces, absolute and encoded hrefs, the folder itself first. */
@@ -34,5 +37,45 @@ class NetTest {
         assertEquals("/b", rjoin("/", "b"))
         assertEquals("/", rparent("/a"))
         assertEquals("/a", rparent("/a/b/"))
+    }
+
+    @Test
+    fun s3KeyAndPathMappingRoundTrips() {
+        assertEquals(S3Location("bucket", ""), s3Location("bucket"))
+        assertEquals(S3Location("bucket", "nested/prefix"), s3Location("/bucket/nested/prefix/"))
+        assertEquals("", s3Key("", "/"))
+        assertEquals("file.txt", s3Key("", "/file.txt"))
+        assertEquals("/file.txt", s3Path("", "file.txt"))
+        assertEquals("nested/prefix/file.txt", s3Key("nested/prefix", "/file.txt"))
+        assertEquals("/file.txt", s3Path("nested/prefix", "nested/prefix/file.txt"))
+        assertEquals("/child", s3Path("nested", "nested/child"))
+        assertEquals(true, s3Marker("nested/"))
+        assertEquals(false, s3Marker("nested/file.txt"))
+    }
+
+    @Test
+    fun webdavRejectsDtdAndXxe() {
+        val xxe = """
+            <?xml version="1.0"?>
+            <!DOCTYPE foo [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
+            <d:multistatus xmlns:d="DAV:"><d:response><d:href>/&xxe;</d:href></d:response></d:multistatus>
+        """.trimIndent()
+        val base = "https://cloud.example.com/".toHttpUrl()
+        assertThrows(IOException::class.java) { DavFs.parseMultistatus(xxe, base) }
+    }
+
+    @Test
+    fun remoteNameAndS3EndpointValidation() {
+        assertEquals("report.pdf", safeRemoteName("report.pdf"))
+        assertNull(safeRemoteName(".."))
+        assertNull(safeRemoteName("../known_hosts"))
+        assertNull(safeRemoteName("a\\b"))
+
+        val withPath = Conn(name = "minio", proto = Proto.S3, host = "s3.example.com/custom", port = 9000, https = true, root = "b")
+        assertEquals("https://s3.example.com:9000/custom", s3EndpointUri(withPath).toString())
+        val explicitPort = Conn(name = "minio", proto = Proto.S3, host = "127.0.0.1:9001", port = 443, https = false, root = "b")
+        assertEquals("http://127.0.0.1:9001/", s3EndpointUri(explicitPort).toString())
+        val badHost = Conn(name = "bad", proto = Proto.S3, host = "bad host name", port = 443, https = true, root = "b")
+        assertThrows(IOException::class.java) { s3EndpointUri(badHost) }
     }
 }

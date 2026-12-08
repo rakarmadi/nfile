@@ -2,10 +2,13 @@ package dev.raka.nfile.fs
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 
 class FsTest {
     @Test
@@ -34,7 +37,61 @@ class FsTest {
             assertTrue(TrashBin.list(listOf(vol.path)).isEmpty())
             assertTrue(File(vol, "${TrashBin.DIR}/files").list()!!.isEmpty())
         } finally {
-            vol.deleteRecursively()
+            deleteTreeNoFollow(vol)
+        }
+    }
+
+    @Test
+    fun deleteTreeNoFollowDoesNotWipeSymlinkTarget() {
+        val base = Files.createTempDirectory("symtest").toFile()
+        try {
+            val victimDir = File(base, "victim").apply { mkdirs() }
+            val victimFile = File(victimDir, "keep.txt").apply { writeText("important") }
+            val container = File(base, "container").apply { mkdirs() }
+            val link = File(container, "link-to-victim").toPath()
+            Files.createSymbolicLink(link, victimDir.toPath())
+
+            assertTrue(deleteTreeNoFollow(container))
+            assertFalse(Files.exists(container.toPath(), LinkOption.NOFOLLOW_LINKS))
+            assertTrue(victimDir.isDirectory)
+            assertTrue(victimFile.exists())
+            assertEquals("important", victimFile.readText())
+        } finally {
+            deleteTreeNoFollow(base)
+        }
+    }
+
+    @Test
+    fun safeChildRejectsTraversalNames() {
+        val base = Files.createTempDirectory("safe").toFile()
+        try {
+            assertEquals(File(base, "ok.txt").canonicalFile, safeChild(base, "ok.txt").canonicalFile)
+            listOf("", ".", "..", "../escape", "a/b", "a\\b", "bad\u0000name").forEach { bad ->
+                assertFalse("expected unsafe: $bad", isSafeEntryName(bad))
+                assertThrows(IOException::class.java) { safeChild(base, bad) }
+            }
+        } finally {
+            deleteTreeNoFollow(base)
+        }
+    }
+
+    @Test
+    fun trashRejectsEscapingTrashInfo() {
+        val base = Files.createTempDirectory("trashescape").toFile()
+        try {
+            val vol = File(base, "vol").apply { mkdirs() }
+            val outside = File(base, "outside/secret.txt")
+            File(vol, "${TrashBin.DIR}/files").mkdirs()
+            File(vol, "${TrashBin.DIR}/info").mkdirs()
+            File(vol, "${TrashBin.DIR}/files/evil").writeText("payload")
+            File(vol, "${TrashBin.DIR}/info/evil.trashinfo").writeText("1000\n${outside.path}")
+
+            assertTrue(TrashBin.list(listOf(vol.path)).isEmpty())
+            val forged = TrashBin.Item("evil", vol.path, outside.path, 1_000, false, 7)
+            assertThrows(IOException::class.java) { TrashBin.restore(forged) }
+            assertFalse(outside.parentFile!!.exists())
+        } finally {
+            deleteTreeNoFollow(base)
         }
     }
 }

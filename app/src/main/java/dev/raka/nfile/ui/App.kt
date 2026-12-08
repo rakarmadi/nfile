@@ -122,7 +122,6 @@ private fun WideLayout(s: AppState) {
                         Section.Tools -> ToolsScreen(s, showTopBar = s.tools != ToolsPage.Menu)
                     }
                 }
-                HorizontalDivider()
                 StatusBar(s)
             }
         }
@@ -132,7 +131,13 @@ private fun WideLayout(s: AppState) {
 @Composable
 private fun StatusBar(s: AppState) {
     val ops by Ops.status.collectAsStateWithLifecycle()
-    if (ops.isNotEmpty()) return OpsStrip(s)
+    if (ops.isNotEmpty()) {
+        HorizontalDivider()
+        OpsStrip(s)
+        return
+    }
+    if (s.section != Section.Files) return
+    HorizontalDivider()
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
         Text(
             "Tab switch pane · Ctrl+T new tab · Ctrl+L path · F2 rename · F5 copy · F6 move · F7 new · Del delete · Ctrl+C/X/V",

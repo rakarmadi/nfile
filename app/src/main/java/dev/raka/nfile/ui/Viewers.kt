@@ -20,14 +20,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -43,11 +47,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,6 +81,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,8 +104,6 @@ import dev.raka.nfile.Viewer
 import dev.raka.nfile.fs.LocalFs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
@@ -120,7 +126,7 @@ private fun ViewerBar(s: AppState, path: String, subtitle: String, extra: @Compo
         title = {
             Column {
                 Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         },
         navigationIcon = { IconButton(onClick = { s.viewer = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close") } },
@@ -149,8 +155,12 @@ private fun ImageViewer(s: AppState, v: Viewer.Image) {
         }
         if (chrome) {
             val e = remember(path) { LocalFs.stat(path) }
+            var menu by remember(path) { mutableStateOf(false) }
             Row(
-                Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).safeDrawingPadding().padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { s.viewer = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close", tint = Color.White) }
@@ -158,17 +168,27 @@ private fun ImageViewer(s: AppState, v: Viewer.Image) {
                     Text(path.substringAfterLast('/'), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${pager.currentPage + 1} / ${v.paths.size}" + (e?.let { " · ${Fmt.size(it.size)} · ${Fmt.date(it.modified)}" } ?: ""),
-                        color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 IconButton(onClick = { Intents.share(s.activity, listOfNotNull(e)) }) { Icon(Icons.Filled.Share, "Share", tint = Color.White) }
-                IconButton(onClick = { e?.let { s.dialog = Dialog.Props(it) } }) { Icon(Icons.Filled.Info, "Properties", tint = Color.White) }
-                IconButton(onClick = { s.reveal(path) }) { Icon(Icons.Filled.Folder, "Show in folder", tint = Color.White) }
-                IconButton(onClick = {
-                    s.trash(listOf(path))
-                    val rest = v.paths - path
-                    s.viewer = if (rest.isEmpty()) null else Viewer.Image(rest, pager.currentPage.coerceAtMost(rest.lastIndex))
-                }) { Icon(Icons.Filled.Delete, "Delete", tint = Color.White) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Color.White) }
+                    DropdownMenu(menu, { menu = false }) {
+                        e?.let { entry -> MenuItem("Properties", Icons.Filled.Info) { menu = false; s.dialog = Dialog.Props(entry) } }
+                        MenuItem("Show in folder", Icons.Filled.Folder) { menu = false; s.reveal(path) }
+                        HorizontalDivider()
+                        MenuItem("Delete", Icons.Filled.Delete, destructive = true) {
+                            menu = false
+                            s.trash(listOf(path))
+                            val rest = v.paths - path
+                            s.viewer = if (rest.isEmpty()) null else Viewer.Image(rest, pager.currentPage.coerceAtMost(rest.lastIndex))
+                        }
+                    }
+                }
             }
         }
     }
@@ -277,17 +297,24 @@ private fun TextViewer(s: AppState, v: Viewer.Text) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(v.path, version) {
+        var lastPublished = 0
         withContext(Dispatchers.IO) {
             val buf = ByteArray(1 shl 16)
             var pos = 0L
-            file.inputStream().use { input ->
-                if (size > 0) index.add(0)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    for (i in 0 until n) if (buf[i] == '\n'.code.toByte() && pos + i + 1 < size) index.add(pos + i + 1)
-                    pos += n
-                    lines = index.count
+            runCatching {
+                file.inputStream().use { input ->
+                    if (size > 0) index.add(0)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        for (i in 0 until n) if (buf[i] == '\n'.code.toByte() && pos + i + 1 < size) index.add(pos + i + 1)
+                        pos += n
+                        val cur = index.count
+                        if (cur - lastPublished >= 4096) {
+                            lastPublished = cur
+                            withContext(Dispatchers.Main) { lines = cur }
+                        }
+                    }
                 }
             }
         }
@@ -324,15 +351,32 @@ private fun TextViewer(s: AppState, v: Viewer.Text) {
                 val ready = end < lines || done
                 LaunchedEffect(b, ready) {
                     if (!ready || b in blocks || !loading.add(b)) return@LaunchedEffect
-                    scope.launch(Dispatchers.IO) {
-                        val st = index.starts
-                        val from = st[b * BLOCK]
-                        val to = if (end < index.count) st[end] else size
-                        // A minified file can be one 50 MB line: read at most 8 MB per block.
-                        val bytes = ByteArray(minOf(to - from, 8L shl 20).toInt())
-                        RandomAccessFile(file, "r").use { it.seek(from); it.readFully(bytes) }
-                        val text = String(bytes, Charsets.UTF_8).removeSuffix("\n").split('\n')
-                        blocks[b] = text.map { if (it.length > LINE_MAX) it.take(LINE_MAX) + " …" else it }
+                    scope.launch {
+                        val loaded = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val st = index.starts
+                                val from = st[b * BLOCK]
+                                val to = if (end < index.count) st[end] else size
+                                // A minified file can be one 50 MB line: read at most 8 MB per block.
+                                val len = minOf((to - from).coerceAtLeast(0L), 8L shl 20).toInt()
+                                val bytes = ByteArray(len)
+                                val read = RandomAccessFile(file, "r").use { raf ->
+                                    if (from >= raf.length()) 0 else {
+                                        raf.seek(from)
+                                        var got = 0
+                                        while (got < len) {
+                                            val n = raf.read(bytes, got, len - got)
+                                            if (n <= 0) break
+                                            got += n
+                                        }
+                                        got
+                                    }
+                                }
+                                val text = String(bytes, 0, read, Charsets.UTF_8).removeSuffix("\n").split('\n')
+                                text.map { if (it.length > LINE_MAX) it.take(LINE_MAX) + " …" else it }
+                            }.getOrElse { emptyList() }
+                        }
+                        blocks[b] = loaded
                     }
                 }
                 val line = blocks[b]?.getOrNull(i - b * BLOCK)
@@ -407,6 +451,7 @@ private fun TextEditor(s: AppState, file: File, onClose: (saved: Boolean) -> Uni
                 // BasicTextField scrolls itself once its height is bounded.
                 Modifier.fillMaxSize().padding(12.dp).focusRequester(focus),
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             )
         }
     }
@@ -422,21 +467,23 @@ private fun TextEditor(s: AppState, file: File, onClose: (saved: Boolean) -> Uni
 
 // ---------------- PDF ----------------
 
-/** PdfRenderer allows one open page at a time: every render goes through [lock]. */
+/** PdfRenderer allows one open page at a time: every render and close synchronizes on [ioLock]. */
 private class PdfDoc(path: String) : Closeable {
     private val fd = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer = try { PdfRenderer(fd) } catch (e: Exception) { fd.close(); throw e }
-    private val lock = Mutex()
+    private val ioLock = Any()
+    @Volatile private var closed = false
     val ratios: List<Float> = (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { it.height.toFloat() / it.width } }
     private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
-    suspend fun render(page: Int, width: Int): Bitmap {
+    suspend fun render(page: Int, width: Int): Bitmap? {
         val key = "$page@$width"
         cache.get(key)?.let { return it }
-        return lock.withLock {
-            withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
+            synchronized(ioLock) {
+                if (closed) return@synchronized null
                 renderer.openPage(page).use { p ->
                     val bmp = Bitmap.createBitmap(width, (width * p.height.toFloat() / p.width).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(AColor.WHITE)
@@ -444,12 +491,16 @@ private class PdfDoc(path: String) : Closeable {
                     bmp
                 }
             }
-        }.also { cache.put(key, it) }
+        }?.also { cache.put(key, it) }
     }
 
     override fun close() {
-        renderer.close()
-        fd.close()
+        synchronized(ioLock) {
+            if (closed) return
+            closed = true
+            runCatching { renderer.close() }
+            runCatching { fd.close() }
+        }
     }
 }
 
@@ -481,7 +532,9 @@ private fun PdfViewer(s: AppState, v: Viewer.Pdf) {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(d.ratios.size) { i ->
-                                val bmp by produceState<ImageBitmap?>(null, i, renderPx) { value = d.render(i, renderPx).asImageBitmap() }
+                                val bmp by produceState<ImageBitmap?>(null, i, renderPx) {
+                                    value = runCatching { d.render(i, renderPx)?.asImageBitmap() }.getOrNull()
+                                }
                                 Box(Modifier.fillMaxWidth().aspectRatio(1f / d.ratios[i]).background(Color.White)) {
                                     bmp?.let { Image(it, "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                                 }

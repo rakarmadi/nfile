@@ -92,7 +92,15 @@ object SevenZip {
     fun pw(password: String?) = if (password.isNullOrEmpty()) emptyList() else listOf("-p$password")
 
     /** [unnamed]: single-stream formats (zstd, some gz) store no name; [path] is then derived from the archive name. */
-    data class Item(val path: String, val isDir: Boolean, val size: Long, val modified: Long, val encrypted: Boolean, val unnamed: Boolean = false)
+    data class Item(
+        val path: String,
+        val isDir: Boolean,
+        val size: Long,
+        val modified: Long,
+        val encrypted: Boolean,
+        val unnamed: Boolean = false,
+        val isSymlink: Boolean = false,
+    )
 
     /** Parses `7zz l -slt`: blank-line separated "Key = Value" blocks after the `----------` line. */
     fun parseListing(text: String, fallbackName: String): List<Item> {
@@ -102,6 +110,10 @@ object SevenZip {
         fun push() {
             if (cur.isNotEmpty()) {
                 val path = cur["Path"]
+                val symlink = cur["Symbolic Link"] != null ||
+                    cur["Mode"]?.startsWith("l") == true ||
+                    cur["Attributes"]?.startsWith("L") == true ||
+                    cur["Attributes"]?.contains(" l") == true
                 items += Item(
                     path ?: fallbackName,
                     isDir = cur["Folder"] == "+" || cur["Attributes"]?.startsWith("D") == true,
@@ -109,6 +121,7 @@ object SevenZip {
                     modified = parseTime(cur["Modified"]),
                     encrypted = cur["Encrypted"] == "+",
                     unnamed = path == null,
+                    isSymlink = symlink,
                 )
             }
             cur = HashMap()

@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -130,15 +131,29 @@ private fun Overview(s: AppState, r: Analyzer.Result) {
     val max = folders.firstOrNull()?.second ?: 1L
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard(Fmt.size(r.dupes.sumOf { it.wasted }), "Duplicates · ${r.dupes.sumOf { it.paths.size }} files", Modifier.weight(1f)) {
-                    s.analyzerStack += AnalyzerView.Dupes
-                }
-                StatCard(Fmt.size(r.large.sumOf { it.size }), "Files ≥ ${Fmt.size(Analyzer.LARGE)} · ${r.large.size}", Modifier.weight(1f)) {
-                    s.analyzerStack += AnalyzerView.Large
-                }
-                StatCard(Fmt.size(r.oldDownloads.sumOf { it.size }), "Downloads > ${Analyzer.OLD_DAYS} days", Modifier.weight(1f)) {
-                    s.analyzerStack += AnalyzerView.Old
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column {
+                    SummaryRow(
+                        "Duplicates",
+                        "${Fmt.count(r.dupes.sumOf { it.paths.size })} files",
+                        Fmt.size(r.dupes.sumOf { it.wasted }),
+                    ) { s.analyzerStack += AnalyzerView.Dupes }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SummaryRow(
+                        "Files ≥ ${Fmt.size(Analyzer.LARGE)}",
+                        "${Fmt.count(r.large.size)} files",
+                        Fmt.size(r.large.sumOf { it.size }),
+                    ) { s.analyzerStack += AnalyzerView.Large }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SummaryRow(
+                        "Downloads > ${Analyzer.OLD_DAYS} days",
+                        "${Fmt.count(r.oldDownloads.size)} files",
+                        Fmt.size(r.oldDownloads.sumOf { it.size }),
+                    ) { s.analyzerStack += AnalyzerView.Old }
                 }
             }
             SectionHeader("Largest folders")
@@ -155,12 +170,17 @@ private fun children(r: Analyzer.Result, dir: String): List<Pair<String, Long>> 
         .toList().sortedByDescending { it.second }
 
 @Composable
-private fun StatCard(value: String, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Surface(modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.padding(14.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SummaryRow(title: String, subtitle: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.padding(start = 6.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -171,7 +191,7 @@ private fun SizeRow(name: String, size: Long, max: Long, kind: Kind, onClick: ()
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(kind.icon, null, tint = color)
+        IconBadge(kind.icon, color, size = 40.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
             Row {
                 Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)

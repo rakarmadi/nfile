@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cloud
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.PieChart
@@ -37,8 +41,10 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,20 +100,21 @@ import kotlinx.coroutines.withContext
 @Composable
 fun Onboarding(onGrant: () -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Folder, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimary)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Folder, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            }
+            Text("Welcome to nFile", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "One required permission so nFile can read and manage all your files.",
+                Modifier.padding(top = 10.dp, bottom = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider()
+            PermRow(Icons.Filled.PhoneAndroid, "Required", "All files access", "Without it, nFile cannot open folders.")
+            HorizontalDivider()
+            PermRow(Icons.Filled.Notifications, "Asked later", "Notifications", "For copy and move progress in the background.")
         }
-        Text("Welcome to nFile", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "One required permission so nFile can read and manage all your files.",
-            Modifier.padding(top = 10.dp, bottom = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        HorizontalDivider()
-        PermRow(Icons.Filled.PhoneAndroid, "Required", "All files access", "Without it, nFile cannot open folders.")
-        HorizontalDivider()
-        PermRow(Icons.Filled.Notifications, "Asked later", "Notifications", "For copy and move progress in the background.")
-        Spacer(Modifier.weight(1f))
-        Button(onGrant, Modifier.fillMaxWidth().height(48.dp)) { Text("Grant all files access") }
+        Button(onGrant, Modifier.fillMaxWidth().padding(top = 16.dp).height(48.dp)) { Text("Grant all files access") }
     }
 }
 
@@ -142,14 +150,14 @@ fun HomeScreen(s: AppState, showTopBar: Boolean = true) {
         LazyColumn(Modifier.fillMaxSize()) {
             s.primary?.let { v -> item { StorageCard(s, v) } }
             item { CategoryGrid(s) }
-            item { SectionHeader("Location") }
+            item { SectionHeader("Locations") }
             items(s.volumes, key = { it.path }) { v ->
                 PlaceRow(volumeIcon(v), v.label, "${Fmt.size(v.free)} free of ${Fmt.size(v.total)}") { s.openLocation(Location.Dir(v.path)) }
             }
             items(places, key = { "p:${it.path}" }) { p ->
                 PlaceRow(p.icon, p.label, p.subtitle) { s.openLocation(Location.Dir(p.path)) }
             }
-            item { SectionHeader("Bookmark") }
+            item { SectionHeader("Bookmarks") }
             if (s.bookmarks.isEmpty()) {
                 item {
                     Text(
@@ -196,11 +204,19 @@ private fun StorageCard(s: AppState, v: Volume) {
                 val rest = if (segments == null) 1f else (v.free.toFloat() / v.total.coerceAtLeast(1))
                 if (rest > 0f) Spacer(Modifier.weight(rest))
             }
-            segments?.let {
-                Text(
-                    it.joinToString("   ") { (label, bytes, _) -> "$label ${Fmt.size(bytes)}" },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            segments?.filter { it.second > 0L }?.takeIf { it.isNotEmpty() }?.let { visible ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    visible.forEach { (label, bytes, color) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(color))
+                            Text(
+                                "$label ${Fmt.size(bytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -239,11 +255,7 @@ private fun PlaceRow(icon: ImageVector, title: String, subtitle: String, onClick
     ListItem(
         headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            }
-        },
+        leadingContent = { IconBadge(icon) },
         modifier = Modifier.clickable(onClick = onClick),
     )
 }
@@ -263,48 +275,51 @@ fun ToolsScreen(s: AppState, showTopBar: Boolean = true) {
         val trash by produceState<List<TrashBin.Item>?>(null, version, s.volumes) {
             value = withContext(Dispatchers.IO) { TrashBin.list(s.volumes.map { it.path }) }
         }
-        ListItem(
-            headlineContent = { Text("Trash") },
-            supportingContent = { Text(trash?.let { "${it.size} items · ${Fmt.size(it.sumOf { i -> i.size })}" } ?: "…") },
-            leadingContent = { Icon(Icons.Filled.Delete, null) },
-            modifier = Modifier.clickable { s.tools = ToolsPage.Trash },
-        )
-        ListItem(
-            headlineContent = { Text("Storage analyzer") },
-            supportingContent = { Text("Largest folders, big files, duplicates, old downloads") },
-            leadingContent = { Icon(Icons.Filled.PieChart, null) },
-            modifier = Modifier.clickable { s.analyzerStack.clear(); s.tools = ToolsPage.Analyzer },
-        )
-        SectionHeader("System folder access")
-        ShizukuRow(s)
-        val privVersion by Priv.version.collectAsStateWithLifecycle()
-        val root = remember(privVersion) { Priv.rootEnabled }
-        ListItem(
-            headlineContent = { Text("Root") },
-            supportingContent = { Text("Browse the whole system (/) via su. Only for rooted devices.") },
-            leadingContent = { Icon(Icons.Filled.Lock, null) },
-            trailingContent = { Switch(root, { s.setRoot(it) }) },
-            modifier = Modifier.clickable { s.setRoot(!root) },
-        )
-        SectionHeader("Settings")
-        ListItem(
-            headlineContent = { Text("Show hidden files") },
-            supportingContent = { Text("Files and folders whose names start with a dot") },
-            leadingContent = { Icon(Icons.Filled.Visibility, null) },
-            trailingContent = { Switch(s.showHidden, { s.toggleHidden() }) },
-            modifier = Modifier.clickable { s.toggleHidden() },
-        )
-        ListItem(
-            headlineContent = { Text("Version") },
-            supportingContent = { Text(s.ctx.packageManager.getPackageInfo(s.ctx.packageName, 0).versionName ?: "") },
-            leadingContent = { Icon(Icons.Filled.Info, null) },
-        )
-        ListItem(
-            headlineContent = { Text("Open source licenses") },
-            supportingContent = { Text("7-Zip, smbj, JSch, OkHttp, Apache FtpServer, and more") },
-            leadingContent = { Icon(Icons.Filled.Description, null) },
-            modifier = Modifier.clickable { s.showLicenses() },
-        )
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            ListItem(
+                headlineContent = { Text("Trash") },
+                supportingContent = { Text(trash?.let { "${it.size} items · ${Fmt.size(it.sumOf { i -> i.size })}" } ?: "…") },
+                leadingContent = { IconBadge(Icons.Filled.Delete) },
+                modifier = Modifier.clickable { s.tools = ToolsPage.Trash },
+            )
+            ListItem(
+                headlineContent = { Text("Storage analyzer") },
+                supportingContent = { Text("Largest folders, big files, duplicates, old downloads") },
+                leadingContent = { IconBadge(Icons.Filled.PieChart) },
+                modifier = Modifier.clickable { s.analyzerStack.clear(); s.tools = ToolsPage.Analyzer },
+            )
+            SectionHeader("System folder access")
+            ShizukuRow(s)
+            val privVersion by Priv.version.collectAsStateWithLifecycle()
+            val root = remember(privVersion) { Priv.rootEnabled }
+            ListItem(
+                headlineContent = { Text("Root") },
+                supportingContent = { Text("Browse the whole system (/) via su. Only for rooted devices.") },
+                leadingContent = { IconBadge(Icons.Filled.Lock) },
+                trailingContent = { Switch(root, { s.setRoot(it) }) },
+                modifier = Modifier.clickable { s.setRoot(!root) },
+            )
+            SectionHeader("Settings")
+            ListItem(
+                headlineContent = { Text("Show hidden files") },
+                supportingContent = { Text("Files and folders whose names start with a dot") },
+                leadingContent = { IconBadge(Icons.Filled.Visibility) },
+                trailingContent = { Switch(s.showHidden, { s.toggleHidden() }) },
+                modifier = Modifier.clickable { s.toggleHidden() },
+            )
+            ListItem(
+                headlineContent = { Text("Version") },
+                supportingContent = { Text(s.ctx.packageManager.getPackageInfo(s.ctx.packageName, 0).versionName ?: "") },
+                leadingContent = { IconBadge(Icons.Filled.Info) },
+            )
+            ListItem(
+                headlineContent = { Text("Open source licenses") },
+                supportingContent = { Text("7-Zip, smbj, JSch, OkHttp, Apache FtpServer, and more") },
+                leadingContent = { IconBadge(Icons.Filled.Description) },
+                modifier = Modifier.clickable { s.showLicenses() },
+            )
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
@@ -340,7 +355,7 @@ private fun ShizukuRow(s: AppState) {
                 },
             )
         },
-        leadingContent = { Icon(Icons.Filled.Shield, null) },
+        leadingContent = { IconBadge(Icons.Filled.Shield) },
         modifier = Modifier.clickable {
             when {
                 granted -> {}
@@ -368,6 +383,7 @@ private fun TrashScreen(s: AppState) {
     val items by produceState<List<TrashBin.Item>?>(null, version, s.volumes) {
         value = withContext(Dispatchers.IO) { TrashBin.list(s.volumes.map { it.path }) }
     }
+    var purgeTarget by remember { mutableStateOf<TrashBin.Item?>(null) }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
@@ -377,7 +393,12 @@ private fun TrashScreen(s: AppState) {
                 }
             },
             navigationIcon = { IconButton(onClick = { s.tools = ToolsPage.Menu }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            actions = { TextButton(onClick = { s.dialog = Dialog.EmptyTrash }, enabled = !items.isNullOrEmpty()) { Text("Empty") } },
+            actions = {
+                val hasItems = !items.isNullOrEmpty()
+                TextButton(onClick = { s.dialog = Dialog.EmptyTrash }, enabled = hasItems) {
+                    Text("Empty", color = if (hasItems) MaterialTheme.colorScheme.error else Color.Unspecified)
+                }
+            },
         )
         Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -407,10 +428,25 @@ private fun TrashScreen(s: AppState) {
                         )
                     }
                     IconButton(onClick = { Ops.enqueue(s.ctx, Op.Restore(listOf(item))) }) { Icon(Icons.Filled.Restore, "Restore ${item.name}") }
-                    IconButton(onClick = { Ops.enqueue(s.ctx, Op.Purge(listOf(item))) }) { Icon(Icons.Filled.DeleteForever, "Delete permanently ${item.name}") }
+                    IconButton(onClick = { purgeTarget = item }) {
+                        Icon(Icons.Filled.DeleteForever, "Delete permanently ${item.name}", tint = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
+    }
+    purgeTarget?.let { item ->
+        AlertDialog(
+            onDismissRequest = { purgeTarget = null },
+            title = { Text("Delete “${item.name}” permanently?") },
+            text = { Text("This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = { purgeTarget = null; Ops.enqueue(s.ctx, Op.Purge(listOf(item))) }) {
+                    Text("Delete permanently", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { purgeTarget = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -421,19 +457,20 @@ fun Sidebar(s: AppState, modifier: Modifier = Modifier) {
     val dir = if (s.section == Section.Files) s.tab.dir else null
     val currentVol = dir?.let { Volumes.of(s.volumes, it) }
     val places = privPlaces(s)
+    val matchedSub = places.any { dir == it.path } || s.bookmarks.any { dir == it }
     LazyColumn(modifier.padding(8.dp)) {
         item {
             Text("nFile", Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            SideItem(Icons.Filled.Folder, "Home", s.section == Section.Home) { s.section = Section.Home }
-            SideHeader("Location")
+            SideItem(Icons.Filled.Home, "Home", s.section == Section.Home) { s.section = Section.Home }
+            SideHeader("Locations")
         }
         items(s.volumes, key = { it.path }) { v ->
-            SideItem(volumeIcon(v), v.label, currentVol == v) { s.openLocation(Location.Dir(v.path)) }
+            SideItem(volumeIcon(v), v.label, currentVol == v && !matchedSub) { s.openLocation(Location.Dir(v.path)) }
         }
         items(places, key = { "p:${it.path}" }) { p ->
             SideItem(p.icon, p.label, dir == p.path) { s.openLocation(Location.Dir(p.path)) }
         }
-        item { SideHeader("Bookmark") }
+        item { SideHeader("Bookmarks") }
         items(s.bookmarks, key = { "b:$it" }) { p ->
             SideItem(Icons.Filled.Star, bookmarkLabel(s.volumes, p), dir == p) { s.openLocation(Location.Dir(p)) }
         }
@@ -450,7 +487,7 @@ fun Sidebar(s: AppState, modifier: Modifier = Modifier) {
                 s.section = Section.Tools; s.analyzerStack.clear(); s.tools = ToolsPage.Analyzer
             }
             SideItem(Icons.Filled.Delete, "Trash", s.section == Section.Tools && s.tools == ToolsPage.Trash) { s.section = Section.Tools; s.tools = ToolsPage.Trash }
-            SideItem(Icons.Filled.Info, "Tools & settings", s.section == Section.Tools && s.tools == ToolsPage.Menu) { s.section = Section.Tools; s.tools = ToolsPage.Menu }
+            SideItem(Icons.Filled.Tune, "Tools & settings", s.section == Section.Tools && s.tools == ToolsPage.Menu) { s.section = Section.Tools; s.tools = ToolsPage.Menu }
         }
     }
 }
