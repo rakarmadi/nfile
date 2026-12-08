@@ -3,6 +3,7 @@ package dev.raka.nfile
 import android.content.Context
 import dev.raka.nfile.fs.Sort
 import dev.raka.nfile.fs.SortBy
+import org.json.JSONObject
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -76,4 +77,43 @@ class Prefs(ctx: Context) {
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0L)
         set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()
+
+    var gridView: Boolean
+        get() = sp.getBoolean("gridView", false)
+        set(v) = sp.edit().putBoolean("gridView", v).apply()
+
+    fun sortFor(key: String): Sort? {
+        val raw = runCatching { JSONObject(sp.getString("folderSort", "{}") ?: "{}").optString(key, "") }.getOrNull().orEmpty()
+        val parts = raw.split(':')
+        if (parts.size != 2) return null
+        val by = SortBy.entries.getOrNull(parts[0].toIntOrNull() ?: return null) ?: return null
+        return Sort(by, parts[1] == "1")
+    }
+
+    fun setSortFor(key: String, sort: Sort?) {
+        val obj = runCatching { JSONObject(sp.getString("folderSort", "{}") ?: "{}") }.getOrElse { JSONObject() }
+        if (sort == null) obj.remove(key) else obj.put(key, "${sort.by.ordinal}:${if (sort.desc) 1 else 0}")
+        trimJson(obj)
+        sp.edit().putString("folderSort", obj.toString()).apply()
+    }
+
+    fun gridFor(key: String): Boolean? {
+        val obj = runCatching { JSONObject(sp.getString("folderGrid", "{}") ?: "{}") }.getOrNull() ?: return null
+        return if (obj.has(key)) obj.optBoolean(key) else null
+    }
+
+    fun setGridFor(key: String, grid: Boolean?) {
+        val obj = runCatching { JSONObject(sp.getString("folderGrid", "{}") ?: "{}") }.getOrElse { JSONObject() }
+        if (grid == null) obj.remove(key) else obj.put(key, grid)
+        trimJson(obj)
+        sp.edit().putString("folderGrid", obj.toString()).apply()
+    }
+
+    private fun trimJson(obj: JSONObject, max: Int = 200) {
+        if (obj.length() <= max) return
+        val keys = obj.keys()
+        val drop = ArrayList<String>()
+        while (keys.hasNext() && obj.length() - drop.size > max) drop += keys.next()
+        drop.forEach { obj.remove(it) }
+    }
 }

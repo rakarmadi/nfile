@@ -94,4 +94,28 @@ class FsTest {
             deleteTreeNoFollow(base)
         }
     }
+
+    @Test
+    fun batchRenameModesAndCollisionValidation() {
+        val names = listOf("IMG_1.jpg", "IMG_2.jpg", "Album")
+        val dirs = listOf(false, false, true)
+
+        val replaced = computeBatchRename(names, dirs, BatchRenameMode.Replace, find = "IMG_", replace = "Bali_")
+        assertEquals(listOf("Bali_1.jpg", "Bali_2.jpg", "Album"), replaced.map { it.newName })
+        assertTrue(replaced.all { it.error == null })
+
+        val affixed = computeBatchRename(names, dirs, BatchRenameMode.Affix, prefix = "2026_", suffix = "_hdr")
+        assertEquals(listOf("2026_IMG_1_hdr.jpg", "2026_IMG_2_hdr.jpg", "2026_Album_hdr"), affixed.map { it.newName })
+        assertTrue(affixed.all { it.error == null })
+
+        val numbered = computeBatchRename(names, dirs, BatchRenameMode.Number, base = "Trip", start = 1, pad = 3)
+        assertEquals(listOf("Trip_001.jpg", "Trip_002.jpg", "Trip_003"), numbered.map { it.newName })
+        assertTrue(numbered.all { it.error == null })
+
+        val dup = computeBatchRename(listOf("a.jpg", "b.jpg"), listOf(false, false), BatchRenameMode.Replace, find = "a", replace = "b")
+        assertTrue(dup.all { it.error == "Duplicate name" })
+
+        val invalid = computeBatchRename(listOf("a.jpg"), listOf(false), BatchRenameMode.Affix, prefix = "../")
+        assertEquals("Invalid name", invalid[0].error)
+    }
 }

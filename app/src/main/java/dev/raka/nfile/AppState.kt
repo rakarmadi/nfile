@@ -6,6 +6,7 @@ import android.view.DragEvent
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -30,6 +31,7 @@ import dev.raka.nfile.net.Proto
 import dev.raka.nfile.net.Remotes
 import dev.raka.nfile.net.S3Fs
 import dev.raka.nfile.net.StreamProxy
+import dev.raka.nfile.net.StreamService
 import dev.raka.nfile.net.Updater
 import dev.raka.nfile.net.rjoin
 import dev.raka.nfile.net.rparent
@@ -117,8 +119,9 @@ class SearchState(val folder: String?) {
 
 sealed interface Dialog {
     data class Rename(val entry: Entry) : Dialog
+    data class BatchRename(val entries: List<Entry>, val conn: Conn? = null) : Dialog
     data class Create(val dir: String) : Dialog
-    data class Props(val entry: Entry) : Dialog
+    data class Props(val entry: Entry, val conn: Conn? = null) : Dialog
     data class ConfirmDelete(val paths: List<String>, val conn: Conn? = null) : Dialog
     /** Add ([conn] null) or edit a server; [preset] fills the form from LAN discovery. */
     data class EditConn(val conn: Conn?, val preset: Conn? = null) : Dialog
@@ -141,6 +144,7 @@ class TabState(start: Location) {
     var anchor = -1
     var pendingScroll = -1
     val list = LazyListState()
+    val grid = LazyGridState()
     var job: Job? = null
 
     val dir: String? get() = (location as? Location.Dir)?.path
@@ -187,6 +191,8 @@ class AppState(val activity: ComponentActivity) {
     var bookmarks by mutableStateOf(prefs.bookmarks)
         private set
     var sort by mutableStateOf(prefs.sort)
+        private set
+    var folderPrefsVersion by mutableIntStateOf(0)
         private set
     var showHidden by mutableStateOf(prefs.showHidden)
         private set
@@ -296,7 +302,7 @@ class AppState(val activity: ComponentActivity) {
     // ---- Servers ----
 
     fun conn(id: String) = conns.firstOrNull { it.id == id }
-    private fun remoteOf(tab: TabState) = (tab.location as? Location.Remote)?.let { conn(it.connId) }
+    fun remoteOf(tab: TabState) = (tab.location as? Location.Remote)?.let { conn(it.connId) }
 
     fun saveConn(c: Conn) {
         val next = if (conns.any { it.id == c.id }) conns.map { if (it.id == c.id) c else it } else conns + c
@@ -339,7 +345,8 @@ class AppState(val activity: ComponentActivity) {
 
     fun navigate(tab: TabState, loc: Location) {
         if (loc == tab.location) return
-        tab.backStack += tab.location to tab.list.firstVisibleItemIndex
+        val pos = if (isGrid(tab)) tab.grid.firstVisibleItemIndex else tab.list.firstVisibleItemIndex
+        tab.backStack += tab.location to pos
         show(tab, loc, 0)
     }
 
@@ -397,7 +404,7 @@ class AppState(val activity: ComponentActivity) {
     fun load(tab: TabState) {
         tab.job?.cancel()
         val loc = tab.location
-        val sort = sort
+        val sort = sortOf(tab)
         val hidden = showHidden
         tab.loading = true
         tab.job = scope.launch {
@@ -418,8 +425,13 @@ class AppState(val activity: ComponentActivity) {
                     if (loc == Location.Cat(Category.Recent)) visible else visible.sortedWith(sort)
                 }
             }
-            // LazyColumn anchors on the first visible key; a new item sorted above it would stay hidden.
-            val atTop = tab.list.firstVisibleItemIndex == 0 && tab.list.firstVisibleItemScrollOffset == 0
+            // LazyColumn/LazyVerticalGrid anchors on the first visible key; a new item sorted above it would stay hidden.
+            val grid = isGrid(tab)
+            val atTop = if (grid) {
+                tab.grid.firstVisibleItemIndex == 0 && tab.grid.firstVisibleItemScrollOffset == 0
+            } else {
+                tab.list.firstVisibleItemIndex == 0 && tab.list.firstVisibleItemScrollOffset == 0
+            }
             tab.entries = r.getOrDefault(emptyList())
             if (atTop && tab.pendingScroll < 0) tab.pendingScroll = 0
             val err = r.exceptionOrNull()
@@ -434,7 +446,7 @@ class AppState(val activity: ComponentActivity) {
             }
             if (tab.cursor > tab.entries.lastIndex) tab.cursor = tab.entries.lastIndex
             if (tab.pendingScroll >= 0) {
-                tab.list.scrollToItem(tab.pendingScroll)
+                if (grid) tab.grid.scrollToItem(tab.pendingScroll) else tab.list.scrollToItem(tab.pendingScroll)
                 tab.pendingScroll = -1
             }
         }
@@ -450,10 +462,43 @@ class AppState(val activity: ComponentActivity) {
         if (wide) panes.forEach { load(it.tab) } else load(tab)
     }
 
-    fun changeSort(s: Sort) {
-        sort = s
-        prefs.sort = s
-        panes.forEach { p -> p.tabs.forEach(::load) }
+    fun locationKey(loc: Location): String = when (loc) {
+        is Location.Dir -> "dir:${loc.path}"
+        is Location.Cat -> "cat:${loc.category.name}"
+        is Location.Remote -> "rem:${loc.connId}:${loc.path}"
+        is Location.Archive -> "arc:${loc.archive}:${loc.dir}"
+    }
+
+    fun sortOf(tab: TabState): Sort {
+        @Suppress("UNUSED_EXPRESSION")
+        folderPrefsVersion
+        return prefs.sortFor(locationKey(tab.location)) ?: sort
+    }
+
+    fun isGrid(tab: TabState): Boolean {
+        @Suppress("UNUSED_EXPRESSION")
+        folderPrefsVersion
+        return prefs.gridFor(locationKey(tab.location)) ?: prefs.gridView
+    }
+
+    fun toggleGrid(tab: TabState) {
+        val key = locationKey(tab.location)
+        val next = !isGrid(tab)
+        prefs.setGridFor(key, next)
+        folderPrefsVersion++
+    }
+
+    fun changeSort(s: Sort, tab: TabState? = null) {
+        if (tab != null) {
+            val key = locationKey(tab.location)
+            prefs.setSortFor(key, s)
+            folderPrefsVersion++
+            panes.forEach { p -> p.tabs.filter { locationKey(it.location) == key }.forEach(::load) }
+        } else {
+            sort = s
+            prefs.sort = s
+            panes.forEach { p -> p.tabs.forEach(::load) }
+        }
     }
 
     fun toggleHidden() {
@@ -560,8 +605,8 @@ class AppState(val activity: ComponentActivity) {
         }
     }
 
-    private fun openRemote(c: Conn, e: Entry) {
-        if (e.ext in STREAMABLE) {
+    fun openRemote(c: Conn, e: Entry, forceDownload: Boolean = false, chooser: Boolean = false) {
+        if (!forceDownload && e.ext in STREAMABLE) {
             scope.launch {
                 val r = runCatching {
                     val mime = Intents.mime(e.name)
@@ -569,9 +614,10 @@ class AppState(val activity: ComponentActivity) {
                         Remotes.use(c) { (it as S3Fs).presignGetUrl(e.path) }
                     } else {
                         withContext(Dispatchers.IO) { StreamProxy.register(c, e.path, e.name, e.size, mime) }
+                            .also { StreamService.start(ctx, e.name) }
                     }
                 }
-                r.onSuccess { url -> Intents.stream(activity, url, Intents.mime(e.name), e.name) }
+                r.onSuccess { url -> Intents.stream(activity, url, Intents.mime(e.name), e.name, chooser = chooser) }
                     .onFailure { snackbar.showSnackbar(it.message ?: "Failed to stream ${e.name}") }
             }
             return
@@ -842,6 +888,86 @@ class AppState(val activity: ComponentActivity) {
         if (paths.isNotEmpty()) dialog = Dialog.ConfirmDelete(paths, remoteOf(tab))
     }
 
+    fun shareS3Link(c: Conn, path: String, expiresSeconds: Int, label: String) {
+        scope.launch {
+            val r = runCatching { Remotes.use(c) { (it as S3Fs).presignGetUrl(path, expiresSeconds) } }
+            r.onSuccess { url ->
+                copyPath(url)
+                snackbar.showSnackbar("Temporary link copied (expires in $label)")
+            }.onFailure { snackbar.showSnackbar(it.message ?: "Failed to create link") }
+        }
+    }
+
+    fun downloadToDownloads(c: Conn, e: Entry) {
+        val base = primary?.path ?: "/sdcard"
+        val dir = File(base, "Download").apply { mkdirs() }.path
+        Ops.enqueue(ctx, Op.Transfer(from = c, srcs = listOf(e.path), to = null, destDir = dir, move = false))
+    }
+
+    fun batchRename(pairs: List<Pair<Entry, String>>, conn: Conn?) {
+        val changed = pairs.filter { (e, next) -> e.name != next }
+        if (changed.isEmpty()) return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tag = ".nfile-br-${System.nanoTime()}"
+                    val srcPaths = changed.mapTo(HashSet()) { it.first.path }
+                    if (conn != null) {
+                        Remotes.use(conn) { fs ->
+                            changed.forEach { (e, next) ->
+                                val dst = rjoin(rparent(e.path), next)
+                                if (dst !in srcPaths && fs.stat(dst) != null) {
+                                    throw NonRetryableIoException("“$next” already exists")
+                                }
+                            }
+                            val temps = changed.mapIndexed { idx, (e, next) ->
+                                val parent = rparent(e.path)
+                                val tmp = rjoin(parent, "$tag-$idx")
+                                val dst = rjoin(parent, next)
+                                fs.rename(e.path, tmp)
+                                tmp to dst
+                            }
+                            temps.forEach { (tmp, dst) -> fs.rename(tmp, dst) }
+                        }
+                    } else {
+                        changed.forEach { (e, next) ->
+                            val dst = File(e.parent, next)
+                            if (dst.path !in srcPaths) {
+                                val exists = if (Priv.restricted(e.path, volumes)) Priv.exists(dst.path) else dst.exists()
+                                if (exists) throw IOException("“$next” already exists")
+                            }
+                        }
+                        val temps = changed.mapIndexed { idx, (e, next) ->
+                            val tmp = File(e.parent, "$tag-$idx")
+                            val dst = File(e.parent, next)
+                            if (Priv.restricted(e.path, volumes)) {
+                                Priv.run("mv -- ${Priv.q(e.path)} ${Priv.q(tmp.path)}")
+                            } else {
+                                if (!File(e.path).renameTo(tmp)) throw IOException("Failed to rename ${e.name}")
+                            }
+                            Triple(e, tmp, dst)
+                        }
+                        val updatedBookmarks = bookmarks.toMutableList()
+                        temps.forEach { (orig, tmp, dst) ->
+                            if (Priv.restricted(orig.path, volumes)) {
+                                Priv.run("mv -- ${Priv.q(tmp.path)} ${Priv.q(dst.path)}")
+                            } else {
+                                if (!tmp.renameTo(dst)) throw IOException("Failed to rename to ${dst.name}")
+                            }
+                            val bi = updatedBookmarks.indexOf(orig.path)
+                            if (bi >= 0) updatedBookmarks[bi] = dst.path
+                        }
+                        if (updatedBookmarks != bookmarks) withContext(Dispatchers.Main) { saveBookmarks(updatedBookmarks) }
+                    }
+                }
+            }
+            panes.forEach { p -> p.tabs.forEach { it.selected = emptySet() } }
+            reloadVisible()
+            r.onSuccess { snackbar.showSnackbar("Renamed ${changed.size} items") }
+                .onFailure { snackbar.showSnackbar(it.message ?: "Batch rename failed") }
+        }
+    }
+
     fun rename(e: Entry, name: String) {
         val remote = remoteOf(tab)
         io {
@@ -957,7 +1083,7 @@ class AppState(val activity: ComponentActivity) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (alt) back(tab) else return false
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 val cur = tab.entries.getOrNull(tab.cursor) ?: return false
-                if (!alt) open(tab, cur) else if (tab.location !is Location.Remote) dialog = Dialog.Props(cur)
+                if (!alt) open(tab, cur) else if (tab.location !is Location.Archive) dialog = Dialog.Props(cur, remoteOf(tab))
             }
             KeyEvent.KEYCODE_SPACE -> toggle(tab, tab.cursor)
             KeyEvent.KEYCODE_ESCAPE -> if (tab.selected.isEmpty()) return false else tab.selected = emptySet()

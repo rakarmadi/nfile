@@ -222,4 +222,35 @@ class NetTest {
         assertNull(StreamProxy.parseByteRange("bytes=1000-", 1000))
         assertNull(StreamProxy.parseByteRange("bytes=500-100", 1000))
     }
+
+    @Test
+    fun s3MultipartXmlParsingAndCompletionBody() {
+        val initXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <Bucket>rkatest</Bucket>
+              <Key>big.mkv</Key>
+              <UploadId>upload-abc-123</UploadId>
+            </InitiateMultipartUploadResult>
+        """.trimIndent()
+        assertEquals("upload-abc-123", parseS3UploadId(initXml))
+
+        val copyPartXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <CopyPartResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <ETag>"9b2cf535f27731c974343645a3985328"</ETag>
+              <LastModified>2026-12-08T00:00:00.000Z</LastModified>
+            </CopyPartResult>
+        """.trimIndent()
+        assertEquals("\"9b2cf535f27731c974343645a3985328\"", parseS3CopyPartEtag(copyPartXml))
+
+        val complete = buildS3CompleteMultipartXml(listOf(1 to "\"etag1\"", 2 to "\"etag2\""))
+        assertEquals(
+            "<CompleteMultipartUpload>" +
+                "<Part><PartNumber>1</PartNumber><ETag>&quot;etag1&quot;</ETag></Part>" +
+                "<Part><PartNumber>2</PartNumber><ETag>&quot;etag2&quot;</ETag></Part>" +
+                "</CompleteMultipartUpload>",
+            complete,
+        )
+    }
 }

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.system.Os
 import android.system.OsConstants
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,9 +27,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -84,10 +87,15 @@ import dev.raka.nfile.AppState
 import dev.raka.nfile.Dialog
 import dev.raka.nfile.Fmt
 import dev.raka.nfile.RemoteDownload
+import dev.raka.nfile.STREAMABLE
+import dev.raka.nfile.fs.BatchRenameMode
 import dev.raka.nfile.fs.Entry
+import dev.raka.nfile.fs.computeBatchRename
 import dev.raka.nfile.Location
 import dev.raka.nfile.Section
 import dev.raka.nfile.fs.Archive
+import dev.raka.nfile.net.Conn
+import dev.raka.nfile.net.Proto
 import dev.raka.nfile.ops.Conflict
 import dev.raka.nfile.ops.Op
 import dev.raka.nfile.ops.OpStatus
@@ -111,6 +119,7 @@ fun Dialogs(s: AppState) {
         is Dialog.Rename -> NameDialog("Rename", d.entry.name, d.entry.isDir, "Save", close) { name, _ ->
             s.rename(d.entry, name); close()
         }
+        is Dialog.BatchRename -> BatchRenameDialog(s, d, close)
         is Dialog.Create -> NameDialog("New", "", true, "Create", close, chooseKind = true) { name, folder ->
             s.create(d.dir, name, folder); close()
         }
@@ -127,7 +136,7 @@ fun Dialogs(s: AppState) {
             dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
         is Dialog.EmptyTrash -> TrashEmptyDialog(s, close)
-        is Dialog.Props -> PropsSheet(s, d.entry, close)
+        is Dialog.Props -> PropsSheet(s, d.entry, d.conn, close)
         is Dialog.Compress -> CompressDialog(s, d, close)
         is Dialog.Password -> PasswordDialog(d, close)
         is Dialog.EditConn -> ConnDialog(s, d, close)
@@ -289,59 +298,224 @@ private fun TrashEmptyDialog(s: AppState, onDismiss: () -> Unit) {
     )
 }
 
+@Composable
+private fun BatchRenameDialog(s: AppState, d: Dialog.BatchRename, onDismiss: () -> Unit) {
+    var mode by remember { mutableStateOf(BatchRenameMode.Replace) }
+    var find by remember { mutableStateOf("") }
+    var replace by remember { mutableStateOf("") }
+    var prefix by remember { mutableStateOf("") }
+    var suffix by remember { mutableStateOf("") }
+    var base by remember { mutableStateOf("Item") }
+    var startText by remember { mutableStateOf("1") }
+    var padText by remember { mutableStateOf("2") }
+    var keepExt by remember { mutableStateOf(true) }
+
+    val plan = remember(d.entries, mode, find, replace, prefix, suffix, base, startText, padText, keepExt) {
+        computeBatchRename(
+            names = d.entries.map { it.name },
+            isDirs = d.entries.map { it.isDir },
+            mode = mode,
+            find = find,
+            replace = replace,
+            prefix = prefix,
+            suffix = suffix,
+            base = base,
+            start = startText.toIntOrNull() ?: 1,
+            pad = padText.toIntOrNull() ?: 2,
+            keepExt = keepExt,
+        )
+    }
+    val hasErrors = plan.any { it.error != null }
+    val changedCount = plan.count { it.oldName != it.newName }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Batch rename (${d.entries.size} items)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BatchRenameMode.entries.forEach { m ->
+                        FilterChip(mode == m, { mode = m }, { Text(m.label) })
+                    }
+                }
+                when (mode) {
+                    BatchRenameMode.Replace -> {
+                        OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text("Find") }, singleLine = true)
+                        OutlinedTextField(replace, { replace = it }, Modifier.fillMaxWidth(), label = { Text("Replace with") }, singleLine = true)
+                    }
+                    BatchRenameMode.Affix -> {
+                        OutlinedTextField(prefix, { prefix = it }, Modifier.fillMaxWidth(), label = { Text("Prefix") }, singleLine = true)
+                        OutlinedTextField(suffix, { suffix = it }, Modifier.fillMaxWidth(), label = { Text("Suffix") }, singleLine = true)
+                    }
+                    BatchRenameMode.Number -> {
+                        OutlinedTextField(base, { base = it }, Modifier.fillMaxWidth(), label = { Text("Base name") }, singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                startText, { startText = it.filter(Char::isDigit) }, Modifier.weight(1f),
+                                label = { Text("Start") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                            OutlinedTextField(
+                                padText, { padText = it.filter(Char::isDigit) }, Modifier.weight(1f),
+                                label = { Text("Digits") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.clickable { keepExt = !keepExt }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(keepExt, { keepExt = it })
+                    Text("Keep file extensions", style = MaterialTheme.typography.bodyMedium)
+                }
+                HorizontalDivider()
+                Text("Preview", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    plan.forEach { item ->
+                        Column {
+                            Text(
+                                item.oldName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (item.error != null) "→ ${item.newName} (${item.error})" else "→ ${item.newName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (item.oldName != item.newName) FontWeight.Medium else null,
+                                color = when {
+                                    item.error != null -> MaterialTheme.colorScheme.error
+                                    item.oldName != item.newName -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !hasErrors && changedCount > 0,
+                onClick = {
+                    val pairs = d.entries.zip(plan.map { it.newName })
+                    s.batchRename(pairs, d.conn)
+                    onDismiss()
+                },
+            ) { Text("Rename ($changedCount)") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 // ---------------- Properties ----------------
 
 private class Details(val size: String, val mode: String?, val hash: String?, val apk: String?)
 
 @Composable
-private fun PropsSheet(s: AppState, e: Entry, onDismiss: () -> Unit) {
-    val details by produceState<Details?>(null, e) { value = withContext(Dispatchers.IO) { details(s, e) } }
+private fun PropsSheet(s: AppState, e: Entry, conn: Conn?, onDismiss: () -> Unit) {
+    val details by produceState<Details?>(null, e, conn) {
+        value = if (conn != null) {
+            Details(
+                size = if (e.isDir) "Folder" else "${Fmt.size(e.size)} (${Fmt.count(e.size)} bytes)",
+                mode = null, hash = null, apk = null,
+            )
+        } else {
+            withContext(Dispatchers.IO) { details(s, e) }
+        }
+    }
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                EntryIcon(e, false, 42.dp, onToggle = null)
+                EntryIcon(e, false, 42.dp, local = conn == null, onToggle = null)
                 Column(Modifier.padding(start = 12.dp)) {
                     Text(e.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     details?.apk?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Kv("Location", e.parent)
+            Kv("Location", if (conn != null) "${conn.name}:${e.parent.ifEmpty { "/" }}" else e.parent)
             Kv("Size", details?.size ?: "Calculating…")
             Kv("Modified", Fmt.dateFull(e.modified))
             details?.mode?.let { Kv("Permissions", it, mono = true) }
-            if (!e.isDir && details?.let { it.hash != null } != false) Kv("SHA-256", details?.hash ?: "Calculating…", mono = true, onClick = details?.hash?.takeIf { it.length == 64 }?.let { h -> { s.copyPath(h) } })
+            if (conn == null && !e.isDir && details?.let { it.hash != null } != false) {
+                Kv("SHA-256", details?.hash ?: "Calculating…", mono = true, onClick = details?.hash?.takeIf { it.length == 64 }?.let { h -> { s.copyPath(h) } })
+            }
             Spacer(Modifier.height(8.dp))
             val act = { f: () -> Unit -> { onDismiss(); f() } }
-            val open = { loc: Location -> act { s.section = Section.Files; s.navigate(s.tab, loc) } }
-            when {
-                e.ext == "apk" -> {
-                    SheetAction(Icons.Filled.InstallMobile, "Install", act { Intents.install(s.activity, e.path) })
-                    SheetAction(Icons.Filled.FolderZip, "Browse APK contents", open(Location.Archive(e.path, "")))
+            if (conn != null) {
+                if (!e.isDir && e.ext in STREAMABLE) {
+                    SheetAction(Icons.Filled.PlayArrow, "Stream with…", act { s.openRemote(conn, e, forceDownload = false, chooser = true) })
                 }
-                e.ext in Archive.EXTS -> SheetAction(Icons.Filled.FolderZip, "Browse contents", open(Location.Archive(e.path, "")))
-            }
-            if (e.ext in Archive.OPEN) SheetAction(Icons.Filled.Unarchive, "Extract here", act { s.extractHere(e.path) })
-            SheetAction(Icons.Filled.FolderZip, "Compress", act { s.dialog = Dialog.Compress(listOf(e.path), e.parent) })
-            if (!e.isDir) {
-                SheetAction(Icons.AutoMirrored.Filled.OpenInNew, "Open with…", act { Intents.view(s.activity, e.path, chooser = true) })
-                SheetAction(Icons.Filled.Share, "Share", act { Intents.share(s.activity, listOf(e)) })
+                if (!e.isDir) {
+                    SheetAction(Icons.AutoMirrored.Filled.OpenInNew, "Download & open", act { s.openRemote(conn, e, forceDownload = true) })
+                    SheetAction(Icons.Filled.Download, "Download to Downloads", act { s.downloadToDownloads(conn, e) })
+                }
+                if (conn.proto == Proto.S3 && !e.isDir) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Link, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Copy link", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        listOf(
+                            "1h" to 3_600,
+                            "6h" to 21_600,
+                            "24h" to 86_400,
+                        ).forEach { (label, secs) ->
+                            OutlinedButton(
+                                onClick = act { s.shareS3Link(conn, e.path, secs, label) },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                SheetAction(Icons.Filled.Edit, "Rename", act { s.dialog = Dialog.Rename(e) })
+                SheetAction(Icons.Filled.ContentCopy, "Copy", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), false, conn = conn) })
+                SheetAction(Icons.Filled.ContentCut, "Move", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), true, conn = conn) })
+                SheetAction(Icons.Filled.ContentCopy, "Copy path", act { s.copyPath(e.path) })
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SheetAction(
+                    Icons.Filled.Delete,
+                    "Delete permanently",
+                    act { s.deleteForever(listOf(e.path)) },
+                    destructive = true,
+                )
             } else {
-                val marked = e.path in s.bookmarks
-                SheetAction(if (marked) Icons.Filled.Star else Icons.Filled.StarBorder, if (marked) "Remove bookmark" else "Bookmark", act { s.toggleBookmark(e.path) })
+                val open = { loc: Location -> act { s.section = Section.Files; s.navigate(s.tab, loc) } }
+                when {
+                    e.ext == "apk" -> {
+                        SheetAction(Icons.Filled.InstallMobile, "Install", act { Intents.install(s.activity, e.path) })
+                        SheetAction(Icons.Filled.FolderZip, "Browse APK contents", open(Location.Archive(e.path, "")))
+                    }
+                    e.ext in Archive.EXTS -> SheetAction(Icons.Filled.FolderZip, "Browse contents", open(Location.Archive(e.path, "")))
+                }
+                if (e.ext in Archive.OPEN) SheetAction(Icons.Filled.Unarchive, "Extract here", act { s.extractHere(e.path) })
+                SheetAction(Icons.Filled.FolderZip, "Compress", act { s.dialog = Dialog.Compress(listOf(e.path), e.parent) })
+                if (!e.isDir) {
+                    SheetAction(Icons.AutoMirrored.Filled.OpenInNew, "Open with…", act { Intents.view(s.activity, e.path, chooser = true) })
+                    SheetAction(Icons.Filled.Share, "Share", act { Intents.share(s.activity, listOf(e)) })
+                } else {
+                    val marked = e.path in s.bookmarks
+                    SheetAction(if (marked) Icons.Filled.Star else Icons.Filled.StarBorder, if (marked) "Remove bookmark" else "Bookmark", act { s.toggleBookmark(e.path) })
+                }
+                SheetAction(Icons.Filled.Edit, "Rename", act { s.dialog = Dialog.Rename(e) })
+                SheetAction(Icons.Filled.ContentCopy, "Copy", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), false) })
+                SheetAction(Icons.Filled.ContentCut, "Move", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), true) })
+                SheetAction(Icons.Filled.ContentCopy, "Copy path", act { s.copyPath(e.path) })
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                val permanent = dev.raka.nfile.priv.Priv.restricted(e.path, s.volumes)
+                SheetAction(
+                    Icons.Filled.Delete,
+                    if (permanent) "Delete permanently" else "Delete",
+                    act { s.trash(listOf(e.path)) },
+                    destructive = true,
+                )
             }
-            SheetAction(Icons.Filled.Edit, "Rename", act { s.dialog = Dialog.Rename(e) })
-            SheetAction(Icons.Filled.ContentCopy, "Copy", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), false) })
-            SheetAction(Icons.Filled.ContentCut, "Move", act { s.clip = dev.raka.nfile.Clip(listOf(e.path), true) })
-            SheetAction(Icons.Filled.ContentCopy, "Copy path", act { s.copyPath(e.path) })
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            val permanent = dev.raka.nfile.priv.Priv.restricted(e.path, s.volumes)
-            SheetAction(
-                Icons.Filled.Delete,
-                if (permanent) "Delete permanently" else "Delete",
-                act { s.trash(listOf(e.path)) },
-                destructive = true,
-            )
         }
     }
 }

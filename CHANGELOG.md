@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0-beta — 2026-12-08
+
+- **S3 multipart upload & copy**: files > 64 MB upload automatically via S3 Multipart Upload (16 MB chunks, abort-on-failure), and S3 renames/copies > 100 MB (including > 5 GB objects) use `UploadPartCopy` multipart copy.
+- **SFTP private-key login**: import or paste OpenSSH/PEM private keys (Ed25519/RSA/ECDSA) with optional passphrase, stored AES-GCM encrypted in Android Keystore.
+- **Background streaming service**: `StreamService` foreground service keeps the loopback HTTP Range proxy (`StreamProxy`) alive when streaming SMB/SFTP/FTP/WebDAV media to external players in the background, with a Stop notification action and 15-minute idle auto-stop.
+- **Grid view, fast scroller, pull-to-refresh & per-folder preferences**: switch between list and adaptive thumbnail grid view, drag the right-edge fast scroller with jump indicator on large folders (40+ items), pull down to refresh, and remember sort order and grid/list layout per folder.
+- **Remote item options (`⋮`) & S3 temporary share links**: remote items now support a full options sheet with *Stream with…*, *Download & open*, *Download to Downloads*, S3 presigned link copy (`1h`, `6h`, `24h`), *Rename*, *Copy*, *Move*, *Copy path*, and *Delete permanently*.
+- **Batch rename**: rename multiple selected local or remote files at once using *Find & replace*, *Prefix / suffix*, or *Numbering* with live preview, collision/invalid-name checks, and safe two-phase temp renames.
+- **Viewer & Analyzer upgrades**: in-file search with match navigation/highlighting and word-wrap toggle in `TextViewer`; high-resolution `BitmapRegionDecoder` tile zoom (up to 16× with EXIF orientation support) for 200 MP photos in `ImageViewer`; volume selector chips in `AnalyzerScreen` for USB/SD storage.
+- **CI**: added GitHub Actions workflow (`.github/workflows/ci.yml`) running unit tests on push and PR.
+
 ## 0.1.5-beta — 2026-12-08
 
 - **Remote media streaming**: tapping video or audio files on S3 streams directly to external players (VLC, MX Player, MPV, Samsung Video) via a 6-hour AWS SigV4 presigned URL with native seeking; SMB, SFTP, WebDAV, and FTP stream via a local loopback HTTP Range proxy (`127.0.0.1`) with random-access seek support.

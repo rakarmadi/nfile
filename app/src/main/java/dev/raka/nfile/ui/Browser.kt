@@ -4,30 +4,45 @@ package dev.raka.nfile.ui
 
 import android.util.LruCache
 import android.view.View
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,9 +50,11 @@ import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
@@ -45,8 +62,10 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOff
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -78,12 +97,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -103,11 +126,13 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.raka.nfile.AppState
 import dev.raka.nfile.Clip
@@ -124,8 +149,11 @@ import dev.raka.nfile.fs.Archive
 import dev.raka.nfile.ops.Op
 import dev.raka.nfile.ops.Ops
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 // ---------------- Phone ----------------
 
@@ -216,30 +244,40 @@ private fun SelectionTopBar(s: AppState, tab: TabState) {
 @Composable
 private fun SortBar(s: AppState, tab: TabState) {
     val files = tab.entries.count { !it.isDir }
+    val grid = s.isGrid(tab)
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SortButton(s)
+        SortButton(s, tab)
         Text(
             "${Fmt.count(tab.entries.size)} items" + if (files > 0) " · ${Fmt.size(tab.entries.sumOf { if (it.isDir) 0 else it.size })}" else "",
             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        IconButton(onClick = { s.toggleGrid(tab) }) {
+            Icon(
+                if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                if (grid) "List view" else "Grid view",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
 @Composable
-private fun SortButton(s: AppState) {
+private fun SortButton(s: AppState, tab: TabState) {
     var open by remember { mutableStateOf(false) }
+    val cur = s.sortOf(tab)
     Box {
         TextButton(onClick = { open = true }) {
             Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(18.dp))
-            Text(" ${s.sort.by.label} ${if (s.sort.desc) "↓" else "↑"}")
+            Text(" ${cur.by.label} ${if (cur.desc) "↓" else "↑"}")
         }
         DropdownMenu(open, { open = false }) {
             SortBy.entries.forEach { by ->
                 DropdownMenuItem(
-                    text = { Text(by.label, fontWeight = if (by == s.sort.by) FontWeight.Bold else null) },
-                    onClick = { open = false; s.changeSort(Sort(by, if (by == s.sort.by) !s.sort.desc else by != SortBy.Name)) },
-                    trailingIcon = if (by == s.sort.by) {
-                        { Icon(if (s.sort.desc) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward, null) }
+                    text = { Text(by.label, fontWeight = if (by == cur.by) FontWeight.Bold else null) },
+                    onClick = { open = false; s.changeSort(Sort(by, if (by == cur.by) !cur.desc else by != SortBy.Name), tab) },
+                    trailingIcon = if (by == cur.by) {
+                        { Icon(if (cur.desc) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward, null) }
                     } else null,
                 )
             }
@@ -273,14 +311,19 @@ private fun SelectionActions(s: AppState, tab: TabState) {
                 ActionButton(Icons.Filled.MoreVert, "More", Modifier.fillMaxWidth()) { more = true }
                 DropdownMenu(more, { more = false }) {
                     val one = sel.singleOrNull()
+                    val conn = s.remoteOf(tab)
                     if (one != null) {
                         MenuItem("Rename", Icons.Filled.Edit) { more = false; s.dialog = Dialog.Rename(one) }
-                        if (local) MenuItem("Properties", Icons.Filled.Info) { more = false; s.dialog = Dialog.Props(one) }
+                        MenuItem("Properties", Icons.Filled.Info) { more = false; s.dialog = Dialog.Props(one, conn) }
                         // Bookmarks and "open with" need a local path.
                         if (local && one.isDir) {
                             MenuItem(if (one.path in s.bookmarks) "Remove bookmark" else "Bookmark", Icons.Filled.StarBorder) { more = false; s.toggleBookmark(one.path) }
                         } else if (local) {
                             MenuItem("Open with…", Icons.AutoMirrored.Filled.OpenInNew) { more = false; Intents.view(s.activity, one.path, chooser = true) }
+                        }
+                    } else if (sel.size > 1) {
+                        MenuItem("Batch rename…", Icons.Filled.DriveFileRenameOutline) {
+                            more = false; s.dialog = Dialog.BatchRename(sel, conn)
                         }
                     }
                     if (local && sel.isNotEmpty()) {
@@ -447,17 +490,259 @@ private val childCounts = LruCache<String, Int>(2048)
 
 @Composable
 fun EntryList(s: AppState, tab: TabState, wide: Boolean, modifier: Modifier = Modifier, paneActive: Boolean = true) {
-    Box(modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = tab.list) {
-            itemsIndexed(tab.entries, key = { _, e -> e.path }) { i, e ->
-                EntryRow(s, tab, i, e, wide, selected = e.path in tab.selected, cursor = i == tab.cursor, paneActive = paneActive)
+    val grid = s.isGrid(tab)
+    PullToRefreshBox(
+        isRefreshing = tab.loading && tab.entries.isNotEmpty(),
+        onRefresh = { s.load(tab) },
+        modifier = modifier.fillMaxSize(),
+    ) {
+        if (grid) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = if (wide) 136.dp else 108.dp),
+                modifier = Modifier.fillMaxSize(),
+                state = tab.grid,
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = if (wide) 24.dp else 88.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                gridItemsIndexed(tab.entries, key = { _, e -> e.path }) { i, e ->
+                    EntryTile(s, tab, i, e, wide, selected = e.path in tab.selected, cursor = i == tab.cursor, paneActive = paneActive)
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(4.dp)) }
             }
-            item { Spacer(Modifier.height(if (wide) 24.dp else 88.dp)) }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), state = tab.list) {
+                itemsIndexed(tab.entries, key = { _, e -> e.path }) { i, e ->
+                    EntryRow(s, tab, i, e, wide, selected = e.path in tab.selected, cursor = i == tab.cursor, paneActive = paneActive)
+                }
+                item { Spacer(Modifier.height(if (wide) 24.dp else 88.dp)) }
+            }
+        }
+        if (tab.entries.size >= 40) {
+            FastScroller(s, tab, grid, Modifier.align(Alignment.CenterEnd))
         }
         when {
             tab.loading && tab.entries.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             tab.error != null -> Box(Modifier.align(Alignment.Center)) { EmptyState(Icons.Filled.Warning, tab.error!!) }
             tab.entries.isEmpty() -> Box(Modifier.align(Alignment.Center)) { EmptyState(Icons.Filled.FolderOff, "Empty") }
+        }
+    }
+}
+
+@Composable
+private fun FastScroller(s: AppState, tab: TabState, grid: Boolean, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val total = tab.entries.size
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var visible by remember { mutableStateOf(false) }
+
+    val scrolling by remember(tab, grid) {
+        derivedStateOf { if (grid) tab.grid.isScrollInProgress else tab.list.isScrollInProgress }
+    }
+    val fraction by remember(tab, grid, total) {
+        derivedStateOf {
+            if (total <= 1) return@derivedStateOf 0f
+            val info = if (grid) tab.grid.layoutInfo.visibleItemsInfo else tab.list.layoutInfo.visibleItemsInfo
+            val first = if (grid) tab.grid.firstVisibleItemIndex else tab.list.firstVisibleItemIndex
+            val visibleCount = info.size.coerceAtLeast(1)
+            val maxFirst = (total - visibleCount).coerceAtLeast(1)
+            (first.toFloat() / maxFirst).coerceIn(0f, 1f)
+        }
+    }
+
+    LaunchedEffect(scrolling, dragging) {
+        if (scrolling || dragging) {
+            visible = true
+        } else {
+            delay(1400L)
+            visible = false
+        }
+    }
+
+    val activeFraction = if (dragging) dragFraction else fraction
+    val bubbleText = remember(activeFraction, tab.entries, s.sortOf(tab)) {
+        val idx = (activeFraction * (tab.entries.size - 1)).roundToInt().coerceIn(0, (tab.entries.size - 1).coerceAtLeast(0))
+        val e = tab.entries.getOrNull(idx) ?: return@remember ""
+        when (s.sortOf(tab).by) {
+            SortBy.Name -> e.name.firstOrNull()?.uppercaseChar()?.toString() ?: "#"
+            SortBy.Size -> if (e.isDir) "Dir" else Fmt.size(e.size)
+            SortBy.Modified -> Fmt.date(e.modified).ifEmpty { "—" }
+            SortBy.Type -> if (e.isDir) "Dir" else e.ext.uppercase().ifEmpty { "—" }
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxHeight().width(36.dp).padding(vertical = 8.dp)) {
+        val density = LocalDensity.current
+        val trackPx = with(density) { maxHeight.toPx() }
+        val thumbHeightDp = 44.dp
+        val thumbPx = with(density) { thumbHeightDp.toPx() }
+        val usablePx = (trackPx - thumbPx).coerceAtLeast(1f)
+        val thumbOffsetY = (activeFraction * usablePx).roundToInt()
+
+        fun jumpTo(yPx: Float) {
+            val f = ((yPx - thumbPx / 2f) / usablePx).coerceIn(0f, 1f)
+            dragFraction = f
+            val target = (f * (total - 1)).roundToInt().coerceIn(0, total - 1)
+            scope.launch {
+                if (grid) tab.grid.scrollToItem(target) else tab.list.scrollToItem(target)
+            }
+        }
+
+        Box(
+            Modifier.fillMaxSize().pointerInput(total, grid, usablePx) {
+                detectVerticalDragGestures(
+                    onDragStart = { off -> dragging = true; jumpTo(off.y) },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                    onVerticalDrag = { change, _ -> change.consume(); jumpTo(change.position.y) },
+                )
+            },
+        ) {
+            AnimatedVisibility(
+                visible = visible || dragging,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, thumbOffsetY) },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (dragging && bubbleText.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            Text(
+                                bubbleText,
+                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier.padding(end = 4.dp)
+                            .width(if (dragging) 8.dp else 5.dp)
+                            .height(thumbHeightDp)
+                            .clip(CircleShape)
+                            .background(
+                                if (dragging) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryTile(s: AppState, tab: TabState, i: Int, e: Entry, wide: Boolean, selected: Boolean, cursor: Boolean, paneActive: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val input = remember { RowInput() }
+    var menuAt by remember { mutableStateOf<Offset?>(null) }
+    var dropHover by remember { mutableStateOf(false) }
+    val onSecondary by rememberUpdatedState { s.secondaryClick(tab, i) }
+    val ctx = s.ctx
+    val local = tab.location !is Location.Remote
+    val kind = kindOf(e)
+    val tint = kind.color()
+    val thumb = if (local) rememberThumb(e, 320) else null
+
+    val bg = when {
+        dropHover -> cs.primary.copy(alpha = 0.22f)
+        selected -> cs.primaryContainer
+        else -> cs.surfaceContainerLow
+    }
+    var mod = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    if (ev.type != PointerEventType.Press) continue
+                    input.mouse = ev.changes.firstOrNull()?.type == PointerType.Mouse
+                    input.ctrl = ev.keyboardModifiers.isCtrlPressed
+                    input.shift = ev.keyboardModifiers.isShiftPressed
+                    if (ev.buttons.isSecondaryPressed) {
+                        onSecondary()
+                        menuAt = ev.changes.first().position
+                        ev.changes.forEach { it.consume() }
+                    }
+                }
+            }
+        }
+    if (wide && tab.location !is Location.Archive && tab.location !is Location.Remote) {
+        mod = mod.dragAndDropSource { _ ->
+            val items = if (e.path in tab.selected) tab.selectedEntries() else listOf(e)
+            DragAndDropTransferData(Intents.dragClip(ctx, items), flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ)
+        }
+        if (e.isDir) {
+            val target = remember(e.path) {
+                object : DragAndDropTarget {
+                    override fun onDrop(event: DragAndDropEvent): Boolean {
+                        dropHover = false
+                        s.drop(event.toAndroidDragEvent(), e.path)
+                        return true
+                    }
+                    override fun onEntered(event: DragAndDropEvent) { dropHover = true }
+                    override fun onExited(event: DragAndDropEvent) { dropHover = false }
+                    override fun onEnded(event: DragAndDropEvent) { dropHover = false }
+                }
+            }
+            mod = mod.dragAndDropTarget(shouldStartDragAndDrop = { true }, target = target)
+        }
+    }
+    mod = mod.combinedClickable(
+        onClick = { if (wide && input.mouse) s.mouseClick(tab, i, input.ctrl, input.shift) else s.tap(tab, i) },
+        onLongClick = if (wide) null else ({ s.toggle(tab, i) }),
+        onDoubleClick = if (wide) ({ s.open(tab, e) }) else null,
+    )
+    if (cursor && wide && paneActive) mod = mod.border(1.5.dp, cs.primary, RoundedCornerShape(14.dp))
+
+    Box(mod) {
+        Column(Modifier.padding(6.dp)) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumb != null) {
+                    Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Icon(kind.icon, null, Modifier.size(40.dp), tint = tint)
+                }
+                if (selected) {
+                    Box(
+                        Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp)
+                            .clip(CircleShape).background(cs.primary),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = cs.onPrimary) }
+                }
+                if (!wide && tab.location !is Location.Archive && tab.selected.isEmpty()) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(2.dp).size(28.dp)
+                            .clip(CircleShape)
+                            .background(cs.surface.copy(alpha = 0.72f))
+                            .clickable { s.dialog = Dialog.Props(e, s.remoteOf(tab)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.MoreVert, "Options for ${e.name}", Modifier.size(16.dp), tint = cs.onSurface)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            val fg = if (selected) cs.onPrimaryContainer else cs.onSurface
+            val sub = if (selected) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant
+            Text(e.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val subText = if (e.isDir) Fmt.date(e.modified).ifEmpty { "Folder" } else Fmt.size(e.size)
+            Text(subText, style = MaterialTheme.typography.labelSmall, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val at = menuAt
+        if (at != null) {
+            val density = LocalDensity.current
+            ContextMenu(s, tab, onDismiss = { menuAt = null }, offset = with(density) { DpOffset(at.x.toDp(), at.y.toDp() - 120.dp) })
         }
     }
 }
@@ -543,8 +828,8 @@ private fun PhoneRow(s: AppState, tab: TabState, i: Int, e: Entry, selected: Boo
             Text(e.name, style = MaterialTheme.typography.bodyLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(meta(s, tab, e), style = MaterialTheme.typography.bodySmall, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (tab.location !is Location.Archive && tab.location !is Location.Remote) {
-            IconButton(onClick = { s.dialog = Dialog.Props(e) }) { Icon(Icons.Filled.MoreVert, "Options for ${e.name}", tint = fg) }
+        if (tab.location !is Location.Archive) {
+            IconButton(onClick = { s.dialog = Dialog.Props(e, s.remoteOf(tab)) }) { Icon(Icons.Filled.MoreVert, "Options for ${e.name}", tint = fg) }
         }
     }
 }
@@ -595,7 +880,9 @@ private fun ContextMenu(s: AppState, tab: TabState, onDismiss: () -> Unit, offse
             MenuItem("Copy to other pane", Icons.Filled.ViewColumn, "F5", onClick = run { s.toOtherPane(false) })
             MenuItem("Move to other pane", Icons.AutoMirrored.Filled.DriveFileMove, "F6", onClick = run { s.toOtherPane(true) })
         }
+        val conn = s.remoteOf(tab)
         if (one != null) MenuItem("Rename", Icons.Filled.Edit, "F2", onClick = run { s.dialog = Dialog.Rename(one) })
+        if (targets.size > 1) MenuItem("Batch rename…", Icons.Filled.DriveFileRenameOutline, onClick = run { s.dialog = Dialog.BatchRename(targets, conn) })
         if (!remote && one != null && one.isDir) {
             MenuItem(if (one.path in s.bookmarks) "Remove bookmark" else "Bookmark", Icons.Filled.StarBorder, onClick = run { s.toggleBookmark(one.path) })
         }
@@ -604,7 +891,7 @@ private fun ContextMenu(s: AppState, tab: TabState, onDismiss: () -> Unit, offse
         if (local && targets.isNotEmpty()) MenuItem("Compress…", Icons.Filled.FolderZip, onClick = run { s.dialog = Dialog.Compress(targets.map { it.path }, targets[0].parent) })
         if (local && one != null && one.ext in Archive.OPEN) MenuItem("Extract here", Icons.Filled.Unarchive, onClick = run { s.extractHere(one.path) })
         HorizontalDivider()
-        if (local && one != null) MenuItem("Properties", Icons.Filled.Info, "Alt+Enter", onClick = run { s.dialog = Dialog.Props(one) })
+        if (one != null) MenuItem("Properties", Icons.Filled.Info, "Alt+Enter", onClick = run { s.dialog = Dialog.Props(one, conn) })
         MenuItem("Delete", Icons.Filled.Delete, "Del", destructive = true, onClick = run { s.trash(targets.map { it.path }) })
         MenuItem("Delete permanently", Icons.Filled.DeleteForever, "Shift+Del", destructive = true, onClick = run { s.deleteForever(targets.map { it.path }) })
     }
@@ -654,9 +941,13 @@ fun PaneView(s: AppState, index: Int, modifier: Modifier = Modifier) {
             IconButton(onClick = { s.up(tab) }, enabled = s.canGoUp(tab)) { Icon(Icons.Filled.ArrowUpward, "Parent folder") }
             Breadcrumbs(s, tab, Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainer).clickable { s.activePane = index; s.dialog = Dialog.EditPath })
             tab.target?.let { dir -> IconButton(onClick = { s.dialog = Dialog.Create(dir) }) { Icon(Icons.Filled.CreateNewFolder, "New (F7)") } }
+            val grid = s.isGrid(tab)
+            IconButton(onClick = { s.toggleGrid(tab) }) {
+                Icon(if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView, if (grid) "List view" else "Grid view")
+            }
             IconButton(onClick = { s.load(tab) }) { Icon(Icons.Filled.Refresh, "Reload (Ctrl+R)") }
         }
-        HeaderRow(s)
+        if (!s.isGrid(tab)) HeaderRow(s, tab)
         HorizontalDivider()
         EntryList(s, tab, wide = true, modifier = Modifier.weight(1f).dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget), paneActive = active)
         HorizontalDivider()
@@ -673,13 +964,14 @@ fun PaneView(s: AppState, index: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HeaderRow(s: AppState) {
+private fun HeaderRow(s: AppState, tab: TabState) {
+    val cur = s.sortOf(tab)
     @Composable
     fun Head(by: SortBy, label: String, modifier: Modifier, align: TextAlign = TextAlign.Start) {
-        val on = s.sort.by == by
+        val on = cur.by == by
         Text(
-            label + if (on) (if (s.sort.desc) " ↓" else " ↑") else "",
-            modifier.clickable { s.changeSort(Sort(by, if (on) !s.sort.desc else by != SortBy.Name)) }.padding(vertical = 6.dp),
+            label + if (on) (if (cur.desc) " ↓" else " ↑") else "",
+            modifier.clickable { s.changeSort(Sort(by, if (on) !cur.desc else by != SortBy.Name), tab) }.padding(vertical = 6.dp),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align,
             fontWeight = if (on) FontWeight.Bold else null,
         )

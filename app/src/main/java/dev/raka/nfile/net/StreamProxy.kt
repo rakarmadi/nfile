@@ -9,6 +9,8 @@ import java.net.Socket
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Local loopback HTTP/1.1 Range proxy (`127.0.0.1`) for streaming video/audio from SMB, SFTP, FTP, and WebDAV
@@ -25,6 +27,12 @@ object StreamProxy {
     }
     private var server: ServerSocket? = null
     private var port = 0
+    private val lastActivity = AtomicLong(0L)
+    private val active = AtomicInteger(0)
+
+    val lastActivityMs: Long get() = lastActivity.get()
+    val activeStreams: Int get() = active.get()
+    val isRunning: Boolean get() = synchronized(this) { server?.isClosed == false }
 
     @Synchronized
     fun register(conn: Conn, path: String, name: String, size: Long, mime: String): String {
@@ -32,7 +40,16 @@ object StreamProxy {
         val bytes = ByteArray(16).also(rng::nextBytes)
         val token = bytes.joinToString("") { "%02x".format(Locale.US, it) }
         targets[token] = Target(conn, path, name, size, mime)
+        lastActivity.set(System.currentTimeMillis())
         return "http://127.0.0.1:$port/$token/${s3UriEncode(name)}"
+    }
+
+    @Synchronized
+    fun stop() {
+        runCatching { server?.close() }
+        server = null
+        port = 0
+        targets.clear()
     }
 
     private fun ensureStarted() {
@@ -49,6 +66,17 @@ object StreamProxy {
     }
 
     private fun handle(socket: Socket) {
+        active.incrementAndGet()
+        lastActivity.set(System.currentTimeMillis())
+        try {
+            handleInner(socket)
+        } finally {
+            active.decrementAndGet()
+            lastActivity.set(System.currentTimeMillis())
+        }
+    }
+
+    private fun handleInner(socket: Socket) {
         socket.soTimeout = 30_000
         val input = BufferedInputStream(socket.getInputStream())
         val out = socket.getOutputStream()
@@ -106,6 +134,7 @@ object StreamProxy {
                     val n = stream.read(buf, 0, want)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    lastActivity.set(System.currentTimeMillis())
                     if (remaining > 0) remaining -= n
                 }
                 out.flush()

@@ -8,6 +8,8 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -202,15 +204,30 @@ fun ConnDialog(s: AppState, d: Dialog.EditConn, onDismiss: () -> Unit) {
     var port by remember { mutableStateOf(start.port.toString()) }
     var user by remember { mutableStateOf(start.user) }
     var password by remember { mutableStateOf(start.password) }
+    var privateKey by remember { mutableStateOf(start.privateKey) }
+    var keyPassphrase by remember { mutableStateOf(start.keyPassphrase) }
     var root by remember { mutableStateOf(start.root) }
     var https by remember { mutableStateOf(start.https) }
     var tried by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val pickKey = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                val bytes = stream.readNBytes(64 * 1024)
+                privateKey = String(bytes, Charsets.UTF_8).trim()
+                result = null
+            }
+        }.onFailure { result = "Could not read key file: ${it.message}" }
+    }
     fun build() = Conn(
         id = d.conn?.id ?: start.id, name = name.trim().ifEmpty { host.trim() }, proto = proto, host = host.trim(),
         port = port.toIntOrNull() ?: proto.defaultPort, user = user.trim(), password = password, root = root.trim(), https = https,
+        privateKey = if (proto == Proto.SFTP) privateKey.trim() else "",
+        keyPassphrase = if (proto == Proto.SFTP && privateKey.isNotBlank()) keyPassphrase else "",
     )
     val hostErr = tried && host.isBlank()
     val portErr = port.isNotEmpty() && port.toIntOrNull() !in 1..65535
@@ -259,9 +276,41 @@ fun ConnDialog(s: AppState, d: Dialog.EditConn, onDismiss: () -> Unit) {
                 placeholder = if (proto == Proto.SMB) "DOMAIN\\user (blank = guest)" else null,
             ) { user = it }
             OutlinedTextField(
-                password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true,
+                password, { password = it }, Modifier.fillMaxWidth(),
+                label = { Text(if (proto == Proto.SFTP) "Password (optional with key)" else "Password") },
+                singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
+            if (proto == Proto.SFTP) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = { pickKey.launch(arrayOf("*/*")) }) {
+                        Text(if (privateKey.isBlank()) "Import SSH private key" else "Replace SSH key")
+                    }
+                    if (privateKey.isNotBlank()) {
+                        TextButton(onClick = { privateKey = ""; keyPassphrase = "" }) { Text("Clear key") }
+                    }
+                }
+                OutlinedTextField(
+                    privateKey, { privateKey = it }, Modifier.fillMaxWidth(),
+                    label = { Text("SSH private key (PEM / OpenSSH, optional)") },
+                    placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
+                    minLines = 2, maxLines = 4,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+                if (privateKey.isNotBlank()) {
+                    OutlinedTextField(
+                        keyPassphrase, { keyPassphrase = it }, Modifier.fillMaxWidth(),
+                        label = { Text("Key passphrase (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                }
+            }
             Field(
                 when (proto) {
                     Proto.SMB -> "Share name"

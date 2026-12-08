@@ -31,6 +31,8 @@ data class Conn(
     val password: String = "",
     val root: String = "",
     val https: Boolean = true,
+    val privateKey: String = "",
+    val keyPassphrase: String = "",
 ) {
     val subtitle: String
         get() = "${proto.label} · " + (if (user.isNotEmpty()) "$user@" else "") + host +
@@ -78,6 +80,8 @@ class ConnStore(ctx: Context) {
                     host = o.getString("host"), port = o.getInt("port"), user = o.optString("user"),
                     password = o.optString("pw").takeIf { it.isNotEmpty() }?.let(KeystoreCrypto::decrypt) ?: "",
                     root = o.optString("root"), https = o.optBoolean("https", true),
+                    privateKey = o.optString("pk").takeIf { it.isNotEmpty() }?.let(KeystoreCrypto::decrypt) ?: "",
+                    keyPassphrase = o.optString("pkp").takeIf { it.isNotEmpty() }?.let(KeystoreCrypto::decrypt) ?: "",
                 )
             }.getOrNull()
         }
@@ -89,7 +93,9 @@ class ConnStore(ctx: Context) {
             arr.put(
                 JSONObject().put("id", c.id).put("name", c.name).put("proto", c.proto.name).put("host", c.host)
                     .put("port", c.port).put("user", c.user).put("pw", if (c.password.isEmpty()) "" else KeystoreCrypto.encrypt(c.password))
-                    .put("root", c.root).put("https", c.https),
+                    .put("root", c.root).put("https", c.https)
+                    .put("pk", if (c.privateKey.isEmpty()) "" else KeystoreCrypto.encrypt(c.privateKey))
+                    .put("pkp", if (c.keyPassphrase.isEmpty()) "" else KeystoreCrypto.encrypt(c.keyPassphrase)),
             )
         }
         sp.edit().putString("conns", arr.toString()).apply()

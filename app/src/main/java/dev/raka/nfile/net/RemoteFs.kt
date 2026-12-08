@@ -239,12 +239,21 @@ class SftpFs(c: Conn, knownHosts: File) : RemoteFs {
         synchronized(knownHostsLock) {
             knownHosts.parentFile?.mkdirs()
             knownHosts.createNewFile()
-            val jsch = JSch().apply { setKnownHosts(knownHosts.path) }
+            val jsch = JSch().apply {
+                setKnownHosts(knownHosts.path)
+                if (c.privateKey.isNotBlank()) {
+                    val pass = c.keyPassphrase.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
+                    addIdentity("nfile-key", c.privateKey.toByteArray(Charsets.UTF_8), null, pass)
+                }
+            }
             jsch.getSession(c.user, c.host, c.port).apply {
-                setPassword(c.password)
-                userInfo = PasswordInfo(c.password)
+                if (c.password.isNotEmpty()) setPassword(c.password)
+                userInfo = PasswordInfo(c.password, c.keyPassphrase)
                 setConfig("StrictHostKeyChecking", "accept-new")
-                setConfig("PreferredAuthentications", "password,keyboard-interactive")
+                setConfig(
+                    "PreferredAuthentications",
+                    if (c.privateKey.isNotBlank()) "publickey,password,keyboard-interactive" else "password,keyboard-interactive",
+                )
                 connect(15_000)
             }
         }
@@ -279,16 +288,16 @@ class SftpFs(c: Conn, knownHosts: File) : RemoteFs {
         runCatching { session.disconnect() }
     }
 
-    /** Answers both "password" and "keyboard-interactive" auth with the saved password. */
-    private class PasswordInfo(private val pw: String) : UserInfo, UIKeyboardInteractive {
-        override fun getPassphrase(): String? = null
+    /** Answers password, keyboard-interactive, and key passphrase prompts. */
+    private class PasswordInfo(private val pw: String, private val pass: String = "") : UserInfo, UIKeyboardInteractive {
+        override fun getPassphrase(): String? = pass.ifEmpty { null }
         override fun getPassword() = pw
-        override fun promptPassword(message: String?) = true
-        override fun promptPassphrase(message: String?) = false
+        override fun promptPassword(message: String?) = pw.isNotEmpty()
+        override fun promptPassphrase(message: String?) = pass.isNotEmpty()
         override fun promptYesNo(message: String?) = false
         override fun showMessage(message: String?) {}
         override fun promptKeyboardInteractive(destination: String?, name: String?, instruction: String?, prompt: Array<out String>, echo: BooleanArray): Array<String>? =
-            if (prompt.size == 1 && echo.size == 1 && !echo[0]) arrayOf(pw) else null
+            if (pw.isNotEmpty() && prompt.size == 1 && echo.size == 1 && !echo[0]) arrayOf(pw) else null
     }
 
     private companion object {
@@ -683,6 +692,44 @@ private fun parseS3Error(xml: String): Triple<String?, String?, String?> = runCa
     Triple(code, msg, region)
 }.getOrDefault(Triple(null, null, null))
 
+internal fun parseS3UploadId(xml: String): String {
+    val doc = parseXmlSecure(xml, namespaceAware = false)
+    return doc.getElementsByTagName("UploadId").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+        ?: throw IOException("S3 did not return a multipart UploadId")
+}
+
+internal fun parseS3CopyPartEtag(xml: String): String {
+    val doc = parseXmlSecure(xml, namespaceAware = false)
+    return doc.getElementsByTagName("ETag").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+        ?: throw IOException("S3 did not return an ETag for UploadPartCopy")
+}
+
+private fun escapeXml(s: String): String = buildString(s.length) {
+    for (ch in s) when (ch) {
+        '&' -> append("&amp;")
+        '<' -> append("&lt;")
+        '>' -> append("&gt;")
+        '"' -> append("&quot;")
+        '\'' -> append("&apos;")
+        else -> append(ch)
+    }
+}
+
+internal fun buildS3CompleteMultipartXml(parts: List<Pair<Int, String>>): String = buildString {
+    append("<CompleteMultipartUpload>")
+    for ((num, etag) in parts) {
+        append("<Part><PartNumber>").append(num).append("</PartNumber><ETag>")
+        append(escapeXml(etag)).append("</ETag></Part>")
+    }
+    append("</CompleteMultipartUpload>")
+}
+
+private const val S3_MULTIPART_THRESHOLD = 64L * 1024 * 1024
+private const val S3_MULTIPART_PART_SIZE = 16 * 1024 * 1024
+private const val S3_COPY_MULTIPART_THRESHOLD = 100L * 1024 * 1024
+private const val S3_COPY_PART_SIZE = 64L * 1024 * 1024
+private val S3_XML_MEDIA_TYPE = "application/xml; charset=utf-8".toMediaType()
+
 class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
     private val location = s3Location(c.root)
     private val endpoint = io {
@@ -818,6 +865,10 @@ class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
             call("PUT", objectKey, body = EMPTY_BODY, payloadHash = EMPTY_SHA256).close()
             return
         }
+        if (size < 0L || size > S3_MULTIPART_THRESHOLD) {
+            writeMultipart(objectKey, body)
+            return
+        }
         val rb = object : RequestBody() {
             override fun contentType(): MediaType? = null
             override fun contentLength(): Long = size
@@ -825,6 +876,66 @@ class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
             override fun writeTo(sink: BufferedSink) = body(sink.outputStream())
         }
         call("PUT", objectKey, body = rb, payloadHash = UNSIGNED_PAYLOAD, allowRetryRegion = false).close()
+    }
+
+    private fun writeMultipart(objectKey: String, body: (OutputStream) -> Unit) {
+        val uploadId = call("POST", objectKey, query = listOf("uploads" to ""), body = EMPTY_BODY, payloadHash = EMPTY_SHA256).use {
+            parseS3UploadId(it.body.string())
+        }
+        val parts = ArrayList<Pair<Int, String>>()
+        try {
+            val buf = ByteArray(S3_MULTIPART_PART_SIZE)
+            var pos = 0
+            fun flushPart(len: Int) {
+                val partNum = parts.size + 1
+                val partBody = buf.toRequestBody(null, 0, len)
+                val etag = call(
+                    "PUT",
+                    objectKey,
+                    query = listOf("partNumber" to partNum.toString(), "uploadId" to uploadId),
+                    body = partBody,
+                    payloadHash = UNSIGNED_PAYLOAD,
+                    allowRetryRegion = false,
+                ).use { r ->
+                    r.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw IOException("Missing ETag for part $partNum")
+                }
+                parts += partNum to etag
+                pos = 0
+            }
+            val out = object : OutputStream() {
+                override fun write(b: Int) {
+                    buf[pos++] = b.toByte()
+                    if (pos == buf.size) flushPart(pos)
+                }
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    var o = off
+                    var left = len
+                    while (left > 0) {
+                        val take = minOf(left, buf.size - pos)
+                        System.arraycopy(b, o, buf, pos, take)
+                        pos += take
+                        o += take
+                        left -= take
+                        if (pos == buf.size) flushPart(pos)
+                    }
+                }
+            }
+            body(out)
+            if (pos > 0 || parts.isEmpty()) flushPart(pos)
+            val completeXml = buildS3CompleteMultipartXml(parts)
+            call(
+                "POST",
+                objectKey,
+                query = listOf("uploadId" to uploadId),
+                body = completeXml.toRequestBody(S3_XML_MEDIA_TYPE),
+                payloadHash = sha256Hex(completeXml),
+                allowRetryRegion = false,
+            ).close()
+        } catch (t: Throwable) {
+            runCatching { call("DELETE", objectKey, query = listOf("uploadId" to uploadId)).close() }
+            throw t
+        }
     }
 
     override fun mkdir(path: String) {
@@ -840,18 +951,73 @@ class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
         call("DELETE", key(path).trimEnd('/') + "/").close()
     }
 
-    private fun copyObject(srcKey: String, dstKey: String) {
+    private fun copyObject(srcKey: String, dstKey: String, knownSize: Long = -1L) {
         val copySource = "/${s3UriEncode(location.bucket)}/${s3UriEncode(srcKey, encodeSlash = false)}"
-        call("PUT", dstKey, extraHeaders = mapOf("x-amz-copy-source" to copySource), body = EMPTY_BODY, payloadHash = EMPTY_SHA256).close()
+        val size = if (knownSize >= 0L) {
+            knownSize
+        } else {
+            call("HEAD", srcKey, allowNotFound = true).use { r ->
+                if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() ?: -1L else -1L
+            }
+        }
+        if (size <= S3_COPY_MULTIPART_THRESHOLD) {
+            call("PUT", dstKey, extraHeaders = mapOf("x-amz-copy-source" to copySource), body = EMPTY_BODY, payloadHash = EMPTY_SHA256).close()
+            return
+        }
+        val uploadId = call("POST", dstKey, query = listOf("uploads" to ""), body = EMPTY_BODY, payloadHash = EMPTY_SHA256).use {
+            parseS3UploadId(it.body.string())
+        }
+        val parts = ArrayList<Pair<Int, String>>()
+        try {
+            var offset = 0L
+            while (offset < size) {
+                val end = minOf(offset + S3_COPY_PART_SIZE - 1L, size - 1L)
+                val partNum = parts.size + 1
+                val etag = call(
+                    "PUT",
+                    dstKey,
+                    query = listOf("partNumber" to partNum.toString(), "uploadId" to uploadId),
+                    extraHeaders = mapOf(
+                        "x-amz-copy-source" to copySource,
+                        "x-amz-copy-source-range" to "bytes=$offset-$end",
+                    ),
+                    body = EMPTY_BODY,
+                    payloadHash = EMPTY_SHA256,
+                    allowRetryRegion = false,
+                ).use { parseS3CopyPartEtag(it.body.string()) }
+                parts += partNum to etag
+                offset = end + 1L
+            }
+            val completeXml = buildS3CompleteMultipartXml(parts)
+            call(
+                "POST",
+                dstKey,
+                query = listOf("uploadId" to uploadId),
+                body = completeXml.toRequestBody(S3_XML_MEDIA_TYPE),
+                payloadHash = sha256Hex(completeXml),
+                allowRetryRegion = false,
+            ).close()
+        } catch (t: Throwable) {
+            runCatching { call("DELETE", dstKey, query = listOf("uploadId" to uploadId)).close() }
+            throw t
+        }
     }
 
     override fun rename(from: String, to: String) {
         val source = key(from)
         val target = key(to)
-        val isObject = call("HEAD", source, allowNotFound = true).use { it.isSuccessful }
+        var headSize = -1L
+        val isObject = call("HEAD", source, allowNotFound = true).use {
+            if (it.isSuccessful) {
+                headSize = it.header("Content-Length")?.toLongOrNull() ?: -1L
+                true
+            } else {
+                false
+            }
+        }
         val marker = source.trimEnd('/') + "/"
         if (isObject) {
-            copyObject(source, target)
+            copyObject(source, target, headSize)
             call("DELETE", source).close()
             return
         }

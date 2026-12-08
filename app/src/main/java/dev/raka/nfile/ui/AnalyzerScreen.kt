@@ -4,6 +4,7 @@ package dev.raka.nfile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,13 +64,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// ponytail: primary volume only; add a volume picker when USB/SD analysis is wanted.
 @Composable
 fun AnalyzerScreen(s: AppState) {
     val state by Analyzer.state.collectAsStateWithLifecycle()
-    val root = s.primary?.path ?: return
+    val defaultPath = s.primary?.path ?: s.volumes.firstOrNull()?.path ?: return
+    var selectedPath by remember(s.volumes) {
+        val current = (state as? Analyzer.State.Done)?.result?.root
+        mutableStateOf(if (current != null && s.volumes.any { it.path == current }) current else defaultPath)
+    }
+    val root = if (s.volumes.any { it.path == selectedPath }) selectedPath else defaultPath
     val start = { Analyzer.start(s.activity.lifecycleScope, root, "$root/Download") }
-    LaunchedEffect(Unit) { if (state is Analyzer.State.Idle) start() }
+    LaunchedEffect(root) {
+        val doneRoot = (state as? Analyzer.State.Done)?.result?.root
+        if (state is Analyzer.State.Idle || (doneRoot != null && doneRoot != root)) start()
+    }
     val view = s.analyzerStack.lastOrNull()
     val done = (state as? Analyzer.State.Done)?.result
     Column(Modifier.fillMaxSize()) {
@@ -97,6 +107,26 @@ fun AnalyzerScreen(s: AppState) {
                 if (view == null && state !is Analyzer.State.Scanning) IconButton(onClick = start) { Icon(Icons.Filled.Refresh, "Rescan") }
             },
         )
+        if (view == null && s.volumes.size > 1) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                s.volumes.forEach { vol ->
+                    FilterChip(
+                        selected = vol.path == root,
+                        onClick = {
+                            if (vol.path != root) {
+                                s.analyzerStack.clear()
+                                selectedPath = vol.path
+                                Analyzer.start(s.activity.lifecycleScope, vol.path, "${vol.path}/Download")
+                            }
+                        },
+                        label = { Text(vol.label) },
+                    )
+                }
+            }
+        }
         when (val st = state) {
             Analyzer.State.Idle, is Analyzer.State.Scanning -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {

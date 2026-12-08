@@ -54,6 +54,15 @@
                 android:value="Local FTP server for transferring files to a computer on the same network" />
         </service>
 
+        <service
+            android:name=".net.StreamService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local HTTP proxy for streaming media from network shares to external players" />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
