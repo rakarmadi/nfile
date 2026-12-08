@@ -15,8 +15,8 @@ android {
         applicationId = "dev.raka.nfile"
         minSdk = 30
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.3-beta"
+        versionCode = 5
+        versionName = "0.1.4-beta"
         // Target device is Galaxy S26: arm64 only. -Pnfile.emulator adds x86_64 (e.g. baseline profile on the emulator).
         ndk {
             abiFilters += "arm64-v8a"

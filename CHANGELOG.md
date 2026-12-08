@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4-beta — 2026-12-08
+
+- **S3 & WebDAV XML fix**: guard `DocumentBuilderFactory.setXIncludeAware(false)` against Android Harmony's `UnsupportedOperationException` ("This parser does not support specification \"Unknown\" version \"0.0\"").
+
 ## 0.1.3-beta — 2026-12-08
 
 - **S3 fix**: replaced AWS SDK v2 (`apache-client`, which broke under Android R8 minification with `SdkTlsSocketFactory` / `commons-logging` errors) with a lightweight native OkHttp + AWS SigV4 client. Automatically infers region from the endpoint host (e.g. `ap-southeast-1`) and retries on bucket region hints, reports clear S3 XML error messages, streams uploads directly without buffering threads, and shrinks the APK by ~2 MB.

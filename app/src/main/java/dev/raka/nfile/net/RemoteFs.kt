@@ -134,8 +134,9 @@ internal fun parseXmlSecure(xml: String, namespaceAware: Boolean = true): Docume
     }
     val dbf = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = namespaceAware
-        isXIncludeAware = false
-        isExpandEntityReferences = false
+        // Android's Harmony DocumentBuilderFactory throws UnsupportedOperationException on setXIncludeAware.
+        runCatching { isXIncludeAware = false }
+        runCatching { isExpandEntityReferences = false }
         runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
         runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
@@ -679,7 +680,7 @@ class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
                 add("list-type" to "2")
                 add("delimiter" to "/")
                 if (reqPrefix.isNotEmpty()) add("prefix" to reqPrefix)
-                if (token != null) add("continuation-token" to token!!)
+                token?.let { add("continuation-token" to it) }
             }
             val page = call("GET", null, query = q).use { r ->
                 parseS3ListXml(r.body.string(), location.prefix, reqPrefix)
@@ -769,7 +770,7 @@ class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
             val q = buildList {
                 add("list-type" to "2")
                 add("prefix" to marker)
-                if (token != null) add("continuation-token" to token!!)
+                token?.let { add("continuation-token" to it) }
             }
             val xml = call("GET", null, query = q).use { it.body.string() }
             val doc = parseXmlSecure(xml, namespaceAware = false)
