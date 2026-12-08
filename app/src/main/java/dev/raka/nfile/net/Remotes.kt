@@ -29,7 +29,7 @@ object Remotes {
         Proto.FTP -> FtpFs(c, tls = false)
         Proto.FTPS -> FtpFs(c, tls = true)
         Proto.WEBDAV -> DavFs(c, http)
-        Proto.S3 -> S3Fs(c)
+        Proto.S3 -> S3Fs(c, http)
     }
 
     /** Runs [block] on the cached session; a transport failure on a reused session retries once on a fresh one. */

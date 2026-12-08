@@ -32,6 +32,7 @@ import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPReply
 import org.apache.commons.net.ftp.FTPSClient
 import org.apache.commons.net.util.TrustManagerUtils
+import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.io.Closeable
 import java.io.File
@@ -41,28 +42,18 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.URI
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.EnumSet
+import java.util.Locale
 import java.util.concurrent.TimeUnit
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
-import software.amazon.awssdk.core.sync.RequestBody as S3RequestBody
-import software.amazon.awssdk.regions.Region
-import software.amazon.awssdk.services.s3.S3Client
-import software.amazon.awssdk.services.s3.model.CopyObjectRequest
-import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
-import software.amazon.awssdk.services.s3.model.GetObjectRequest
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest
-import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
-import software.amazon.awssdk.services.s3.model.PutObjectRequest
-import software.amazon.awssdk.services.s3.model.S3Exception
-import java.io.ByteArrayOutputStream
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
-import java.net.URI
-import java.util.concurrent.atomic.AtomicReference
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.HttpsURLConnection
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
@@ -135,6 +126,23 @@ private class ClosingStream(input: InputStream, private val after: () -> Unit) :
     override fun close() {
         try { super.close() } finally { after() }
     }
+}
+
+internal fun parseXmlSecure(xml: String, namespaceAware: Boolean = true): Document {
+    if (xml.contains("<!DOCTYPE", ignoreCase = true) || xml.contains("<!ENTITY", ignoreCase = true)) {
+        throw IOException("Unsupported XML DTD in server response")
+    }
+    val dbf = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = namespaceAware
+        isXIncludeAware = false
+        isExpandEntityReferences = false
+        runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+        runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+        runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+    }
+    return dbf.newDocumentBuilder().parse(xml.byteInputStream())
 }
 
 // ---------------- SMB 2/3 (smbj) ----------------
@@ -423,20 +431,7 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
 
         /** PROPFIND multistatus → entries with paths relative to [base]. Pure, for unit tests. */
         fun parseMultistatus(xml: String, base: HttpUrl): List<Entry> {
-            if (xml.contains("<!DOCTYPE", ignoreCase = true) || xml.contains("<!ENTITY", ignoreCase = true)) {
-                throw IOException("Unsupported XML DTD in WebDAV response")
-            }
-            val dbf = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-                isXIncludeAware = false
-                isExpandEntityReferences = false
-                runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-                runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
-            }
-            val doc = dbf.newDocumentBuilder().parse(xml.byteInputStream())
+            val doc = parseXmlSecure(xml, namespaceAware = true)
             val responses = doc.getElementsByTagNameNS("DAV:", "response")
             return (0 until responses.length).mapNotNull { i ->
                 val r = responses.item(i) as Element
@@ -455,7 +450,7 @@ class DavFs(c: Conn, private val http: OkHttpClient) : RemoteFs {
     }
 }
 
-// ---------------- S3-compatible storage (AWS SDK v2) ----------------
+// ---------------- S3-compatible storage (OkHttp + AWS SigV4) ----------------
 
 internal data class S3Location(val bucket: String, val prefix: String)
 
@@ -472,7 +467,7 @@ internal fun s3Path(prefix: String, key: String): String =
 
 internal fun s3Marker(key: String) = key.endsWith('/')
 
-internal fun s3EndpointUri(c: Conn): URI {
+internal fun s3EndpointUrl(c: Conn): HttpUrl {
     val raw = c.host.trim()
     val scheme = if (c.https) "https" else "http"
     val parsed = (if ("://" in raw) raw else "$scheme://$raw").toHttpUrlOrNull()
@@ -480,151 +475,318 @@ internal fun s3EndpointUri(c: Conn): URI {
     val explicitPort = raw.substringAfter("://").substringBefore('/').let { h ->
         if (h.startsWith('[')) h.substringAfter("]:", "").isNotEmpty() else ':' in h
     }
-    return parsed.newBuilder().scheme(scheme).apply { if (!explicitPort) port(c.port) }.build().toUri()
+    return parsed.newBuilder().scheme(scheme).apply { if (!explicitPort) port(c.port) }.build()
 }
 
-class S3Fs(c: Conn) : RemoteFs {
-    private val location = s3Location(c.root)
-    private val endpoint = io { s3EndpointUri(c) }
-    private val s3 = io {
-        if (location.bucket.isEmpty()) throw NonRetryableIoException("Enter a bucket name")
-        S3Client.builder()
-            .endpointOverride(endpoint)
-            .forcePathStyle(true)
-            .region(Region.of("us-east-1"))
-            .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(c.user, c.password)))
-            .build()
+internal fun s3EndpointUri(c: Conn): URI = s3EndpointUrl(c).toUri()
+
+private val S3_REGION_RE = Regex("""(?:^|[.-])((?:us|eu|ap|sa|ca|me|af|il|cn)-(?:gov-)?[a-z]+-\d+)(?:$|[.-])""")
+
+/** Infers an S3 signing region from host (e.g. `s3.ap-southeast-1.onidel.cloud` → `ap-southeast-1`, R2 → `auto`). */
+internal fun s3RegionFromHost(host: String): String {
+    val h = host.lowercase(Locale.US)
+    if (h.endsWith(".r2.cloudflarestorage.com")) return "auto"
+    return S3_REGION_RE.find(h)?.groupValues?.get(1) ?: "us-east-1"
+}
+
+/** RFC 3986 percent-encoding required by AWS Signature Version 4 (uppercase hex, keeps `-_.~`). */
+internal fun s3UriEncode(value: String, encodeSlash: Boolean = true): String {
+    val sb = StringBuilder(value.length)
+    for (b in value.toByteArray(Charsets.UTF_8)) {
+        val c = b.toInt() and 0xFF
+        val unreserved = (c in 'A'.code..'Z'.code) || (c in 'a'.code..'z'.code) || (c in '0'.code..'9'.code) ||
+            c == '-'.code || c == '_'.code || c == '.'.code || c == '~'.code || (!encodeSlash && c == '/'.code)
+        if (unreserved) sb.append(c.toChar()) else sb.append("%%%02X".format(Locale.US, c))
     }
+    return sb.toString()
+}
+
+private const val EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+private const val UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
+private val AMZ_DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", Locale.US).withZone(ZoneOffset.UTC)
+private val AMZ_DAY_FMT = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US).withZone(ZoneOffset.UTC)
+private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
+
+private fun sha256Hex(text: String): String =
+    MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(Locale.US, it) }
+
+private fun hmacSha256(key: ByteArray, data: String): ByteArray =
+    Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data.toByteArray(Charsets.UTF_8))
+
+/** Builds AWS SigV4 signed headers (including `Authorization`, `x-amz-date`, and `x-amz-content-sha256`). Pure, for tests. */
+internal fun s3SignHeaders(
+    method: String,
+    hostHeader: String,
+    canonicalUri: String,
+    query: List<Pair<String, String>>,
+    extraHeaders: Map<String, String>,
+    payloadHash: String,
+    accessKey: String,
+    secretKey: String,
+    region: String,
+    now: Instant = Instant.now(),
+): Map<String, String> {
+    val amzDate = AMZ_DATE_FMT.format(now)
+    val dateStamp = AMZ_DAY_FMT.format(now)
+    val lower = sortedMapOf<String, String>()
+    lower["host"] = hostHeader
+    lower["x-amz-content-sha256"] = payloadHash
+    lower["x-amz-date"] = amzDate
+    extraHeaders.forEach { (k, v) -> lower[k.lowercase(Locale.US)] = v.trim() }
+
+    val out = LinkedHashMap<String, String>(extraHeaders)
+    out["x-amz-content-sha256"] = payloadHash
+    out["x-amz-date"] = amzDate
+    if (accessKey.isEmpty()) return out
+
+    val canonicalQuery = query
+        .map { (k, v) -> s3UriEncode(k) to s3UriEncode(v) }
+        .sortedWith(compareBy<Pair<String, String>> { it.first }.thenBy { it.second })
+        .joinToString("&") { (k, v) -> "$k=$v" }
+    val canonicalHeaders = lower.entries.joinToString("") { (k, v) -> "$k:$v\n" }
+    val signedHeaders = lower.keys.joinToString(";")
+    val canonicalRequest = "$method\n$canonicalUri\n$canonicalQuery\n$canonicalHeaders\n$signedHeaders\n$payloadHash"
+    val scope = "$dateStamp/$region/s3/aws4_request"
+    val stringToSign = "AWS4-HMAC-SHA256\n$amzDate\n$scope\n${sha256Hex(canonicalRequest)}"
+
+    val kDate = hmacSha256("AWS4$secretKey".toByteArray(Charsets.UTF_8), dateStamp)
+    val kRegion = hmacSha256(kDate, region)
+    val kService = hmacSha256(kRegion, "s3")
+    val kSigning = hmacSha256(kService, "aws4_request")
+    val sig = hmacSha256(kSigning, stringToSign).joinToString("") { "%02x".format(Locale.US, it) }
+
+    out["Authorization"] = "AWS4-HMAC-SHA256 Credential=$accessKey/$scope, SignedHeaders=$signedHeaders, Signature=$sig"
+    return out
+}
+
+internal data class S3ListPage(val entries: List<Entry>, val nextToken: String?)
+
+internal fun parseS3ListXml(xml: String, prefix: String, requestPrefix: String): S3ListPage {
+    val doc = parseXmlSecure(xml, namespaceAware = false)
+    val out = ArrayList<Entry>()
+    val contents = doc.getElementsByTagName("Contents")
+    for (i in 0 until contents.length) {
+        val el = contents.item(i) as? Element ?: continue
+        val key = el.childText("Key") ?: continue
+        if (key == requestPrefix) continue
+        val size = el.childText("Size")?.toLongOrNull() ?: 0L
+        val modified = el.childText("LastModified")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+        val dir = s3Marker(key)
+        val leaf = key.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
+        if (safeRemoteName(leaf) != null) {
+            out += Entry(s3Path(prefix, key).trimEnd('/').ifEmpty { "/" }, leaf, dir, if (dir) 0L else size, modified)
+        }
+    }
+    val prefixes = doc.getElementsByTagName("CommonPrefixes")
+    for (i in 0 until prefixes.length) {
+        val el = prefixes.item(i) as? Element ?: continue
+        val k = el.childText("Prefix") ?: continue
+        val leaf = k.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
+        if (safeRemoteName(leaf) != null) {
+            out += Entry(s3Path(prefix, k).trimEnd('/').ifEmpty { "/" }, leaf, true, 0L, 0L)
+        }
+    }
+    val truncated = doc.getElementsByTagName("IsTruncated").item(0)?.textContent?.trim().equals("true", ignoreCase = true)
+    val nextToken = if (truncated) doc.getElementsByTagName("NextContinuationToken").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() } else null
+    return S3ListPage(out, nextToken)
+}
+
+private fun Element.childText(tag: String): String? =
+    getElementsByTagName(tag).item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+
+private fun parseS3Error(xml: String): Triple<String?, String?, String?> = runCatching {
+    val doc = parseXmlSecure(xml, namespaceAware = false)
+    val code = doc.getElementsByTagName("Code").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+    val msg = doc.getElementsByTagName("Message").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+    val region = doc.getElementsByTagName("Region").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+        ?: msg?.let { Regex("""expecting '([^']+)'""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
+    Triple(code, msg, region)
+}.getOrDefault(Triple(null, null, null))
+
+class S3Fs(private val c: Conn, private val http: OkHttpClient) : RemoteFs {
+    private val location = s3Location(c.root)
+    private val endpoint = io {
+        if (location.bucket.isEmpty()) throw NonRetryableIoException("Enter a bucket name")
+        s3EndpointUrl(c)
+    }
+    private val hostHeader = if ((endpoint.scheme == "https" && endpoint.port == 443) || (endpoint.scheme == "http" && endpoint.port == 80)) {
+        endpoint.host
+    } else {
+        "${endpoint.host}:${endpoint.port}"
+    }
+    @Volatile private var region = s3RegionFromHost(endpoint.host)
     override val home = "/"
 
     private fun key(path: String) = s3Key(location.prefix, path)
     private fun requestPrefix(path: String): String = key(path).let { if (it.isEmpty()) "" else "$it/" }
-    private fun entry(key: String, size: Long, modified: Long = 0, dir: Boolean = s3Marker(key)) =
-        Entry(s3Path(location.prefix, key).trimEnd('/').ifEmpty { "/" }, key.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }, dir, if (dir) 0 else size, modified)
 
-    override fun list(dir: String): List<Entry> = io {
-        val prefix = requestPrefix(dir)
-        val response = s3.listObjectsV2Paginator(
-            ListObjectsV2Request.builder().bucket(location.bucket).prefix(prefix).delimiter("/").build(),
-        )
-        response.contents().asSequence().filter { it.key() != prefix }
-            .mapNotNull { o ->
-                val e = entry(o.key(), o.size(), o.lastModified()?.toEpochMilli() ?: 0)
-                e.takeIf { safeRemoteName(it.name) != null }
-            }.toMutableList().also { out ->
-                response.commonPrefixes().asSequence().forEach { common ->
-                    val e = entry(common.prefix(), 0, dir = true)
-                    if (safeRemoteName(e.name) != null) out += e
-                }
+    private fun buildUrlAndCanonicalPath(objectKey: String?, query: List<Pair<String, String>> = emptyList()): Pair<HttpUrl, String> {
+        val baseSegs = endpoint.pathSegments.filter { it.isNotEmpty() }
+        val encodedPath = buildString {
+            baseSegs.forEach { append('/').append(s3UriEncode(it)) }
+            append('/').append(s3UriEncode(location.bucket))
+            if (!objectKey.isNullOrEmpty()) {
+                append('/').append(s3UriEncode(objectKey, encodeSlash = false))
             }
+        }
+        val qs = query.joinToString("&") { (k, v) -> "${s3UriEncode(k)}=${s3UriEncode(v)}" }
+        val full = "${endpoint.scheme}://$hostHeader$encodedPath" + if (qs.isEmpty()) "" else "?$qs"
+        val url = full.toHttpUrlOrNull() ?: throw IOException("Invalid S3 URL")
+        return url to encodedPath
     }
 
-    override fun stat(path: String): Entry? = io {
-        if (path.trimEnd('/').isEmpty()) return@io Entry("/", "/", true, 0, 0)
-        val objectKey = key(path)
-        try {
-            val h = s3.headObject(HeadObjectRequest.builder().bucket(location.bucket).key(objectKey).build())
-            entry(objectKey, h.contentLength() ?: 0, h.lastModified()?.toEpochMilli() ?: 0, false)
-        } catch (e: S3Exception) {
-            if (e.statusCode() != 404) throw e
-            val prefix = "$objectKey/"
-            val hasChildren = s3.listObjectsV2(
-                ListObjectsV2Request.builder().bucket(location.bucket).prefix(prefix).maxKeys(1).build(),
-            ).contents().isNotEmpty()
-            if (hasChildren) entry(prefix, 0, dir = true) else null
+    private fun call(
+        method: String,
+        objectKey: String?,
+        query: List<Pair<String, String>> = emptyList(),
+        extraHeaders: Map<String, String> = emptyMap(),
+        body: RequestBody? = null,
+        payloadHash: String = EMPTY_SHA256,
+        allowNotFound: Boolean = false,
+        allowRetryRegion: Boolean = true,
+    ): okhttp3.Response {
+        val (url, canonicalUri) = buildUrlAndCanonicalPath(objectKey, query)
+        val headers = s3SignHeaders(method, hostHeader, canonicalUri, query, extraHeaders, payloadHash, c.user, c.password, region)
+        val rb = Request.Builder().url(url).method(method, body)
+        headers.forEach { (k, v) -> rb.header(k, v) }
+        val r = io { http.newCall(rb.build()).execute() }
+        if (r.isSuccessful || (allowNotFound && r.code == 404)) return r
+
+        val headerRegion = r.header("x-amz-bucket-region")?.trim()?.takeIf { it.isNotEmpty() }
+        val errBody = if (method == "HEAD") "" else runCatching { r.body.string() }.getOrDefault("")
+        val code = r.code
+        r.close()
+
+        val (errCode, errMsg, bodyRegion) = if (errBody.isNotEmpty()) parseS3Error(errBody) else Triple(null, null, null)
+        val hintedRegion = headerRegion ?: bodyRegion
+        if (allowRetryRegion && hintedRegion != null && hintedRegion != region && (code == 301 || code == 400) && (body == null || body === EMPTY_BODY)) {
+            region = hintedRegion
+            return call(method, objectKey, query, extraHeaders, body, payloadHash, allowNotFound, allowRetryRegion = false)
+        }
+        val detail = listOfNotNull(errCode, errMsg).joinToString(": ").ifEmpty { "HTTP $code" }
+        when (code) {
+            400, 401, 403, 404 -> throw NonRetryableIoException(detail)
+            else -> throw IOException(detail)
         }
     }
 
-    override fun read(path: String): InputStream = io {
-        s3.getObject(GetObjectRequest.builder().bucket(location.bucket).key(key(path)).build())
+    override fun list(dir: String): List<Entry> {
+        val reqPrefix = requestPrefix(dir)
+        val all = ArrayList<Entry>()
+        var token: String? = null
+        while (true) {
+            val q = buildList {
+                add("list-type" to "2")
+                add("delimiter" to "/")
+                if (reqPrefix.isNotEmpty()) add("prefix" to reqPrefix)
+                if (token != null) add("continuation-token" to token!!)
+            }
+            val page = call("GET", null, query = q).use { r ->
+                parseS3ListXml(r.body.string(), location.prefix, reqPrefix)
+            }
+            all += page.entries
+            token = page.nextToken ?: break
+        }
+        return all
+    }
+
+    override fun stat(path: String): Entry? {
+        if (path.trimEnd('/').isEmpty()) return Entry("/", "/", true, 0, 0)
+        val objectKey = key(path)
+        val head = call("HEAD", objectKey, allowNotFound = true)
+        head.use { r ->
+            if (r.isSuccessful) {
+                val size = r.header("Content-Length")?.toLongOrNull() ?: 0L
+                val modified = r.header("Last-Modified")?.let {
+                    runCatching { ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
+                } ?: 0L
+                val leaf = objectKey.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
+                return Entry(s3Path(location.prefix, objectKey).trimEnd('/').ifEmpty { "/" }, leaf, false, size, modified)
+            }
+        }
+        val reqPrefix = "$objectKey/"
+        val hasChildren = call("GET", null, query = listOf("list-type" to "2", "max-keys" to "1", "prefix" to reqPrefix)).use { r ->
+            val xml = r.body.string()
+            val doc = parseXmlSecure(xml, namespaceAware = false)
+            doc.getElementsByTagName("Contents").length > 0 || doc.getElementsByTagName("CommonPrefixes").length > 0
+        }
+        if (!hasChildren) return null
+        val leaf = objectKey.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
+        return Entry(s3Path(location.prefix, reqPrefix).trimEnd('/').ifEmpty { "/" }, leaf, true, 0L, 0L)
+    }
+
+    override fun read(path: String): InputStream {
+        val r = call("GET", key(path))
+        return ClosingStream(r.body.byteStream()) { r.close() }
     }
 
     override fun write(path: String, size: Long, body: (OutputStream) -> Unit) {
         val objectKey = key(path)
-        if (size < 0) {
-            // ponytail: unknown-size uploads buffer fully in memory; use multipart streaming if large uploads need support.
-            val bytes = ByteArrayOutputStream()
-            body(bytes)
-            io {
-                s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(objectKey).build(), S3RequestBody.fromBytes(bytes.toByteArray()))
-            }
+        if (size == 0L) {
+            call("PUT", objectKey, body = EMPTY_BODY, payloadHash = EMPTY_SHA256).close()
             return
         }
-        val input = PipedInputStream(64 * 1024)
-        val output = PipedOutputStream(input)
-        val failure = AtomicReference<Throwable?>()
-        val producer = Thread({
-            try { output.use(body) } catch (t: Throwable) {
-                failure.set(t)
-                runCatching { output.close() }
-            }
-        }, "s3-upload").apply { start() }
-        var uploadFailure: Throwable? = null
-        try {
-            io {
-                s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(objectKey).build(), S3RequestBody.fromInputStream(input, size))
-            }
-        } catch (t: Throwable) {
-            uploadFailure = t
-        } finally {
-            runCatching { input.close() }
-            if (uploadFailure != null || failure.get() != null) producer.interrupt()
-            producer.join(5_000)
+        val rb = object : RequestBody() {
+            override fun contentType(): MediaType? = null
+            override fun contentLength(): Long = size
+            override fun isOneShot(): Boolean = true
+            override fun writeTo(sink: BufferedSink) = body(sink.outputStream())
         }
-        failure.get()?.let {
-            if (it is CancellationException) throw it
-            throw io { throw it }
-        }
-        uploadFailure?.let { throw it }
+        call("PUT", objectKey, body = rb, payloadHash = UNSIGNED_PAYLOAD, allowRetryRegion = false).close()
     }
 
-    override fun mkdir(path: String) = io {
+    override fun mkdir(path: String) {
         val marker = key(path).trimEnd('/') + "/"
-        s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(marker).build(), S3RequestBody.empty())
-        Unit
+        call("PUT", marker, body = EMPTY_BODY, payloadHash = EMPTY_SHA256).close()
     }
 
-    override fun deleteFile(path: String) = io {
-        s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(key(path)).build())
-        Unit
+    override fun deleteFile(path: String) {
+        call("DELETE", key(path)).close()
     }
 
-    override fun deleteDir(path: String) = io {
-        s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(key(path).trimEnd('/') + "/").build())
-        Unit
+    override fun deleteDir(path: String) {
+        call("DELETE", key(path).trimEnd('/') + "/").close()
     }
 
-    override fun rename(from: String, to: String) = io {
+    private fun copyObject(srcKey: String, dstKey: String) {
+        val copySource = "/${s3UriEncode(location.bucket)}/${s3UriEncode(srcKey, encodeSlash = false)}"
+        call("PUT", dstKey, extraHeaders = mapOf("x-amz-copy-source" to copySource), body = EMPTY_BODY, payloadHash = EMPTY_SHA256).close()
+    }
+
+    override fun rename(from: String, to: String) {
         val source = key(from)
         val target = key(to)
-        val isObject = try {
-            s3.headObject(HeadObjectRequest.builder().bucket(location.bucket).key(source).build())
-            true
-        } catch (e: S3Exception) {
-            if (e.statusCode() != 404) throw e
-            false
-        }
+        val isObject = call("HEAD", source, allowNotFound = true).use { it.isSuccessful }
         val marker = source.trimEnd('/') + "/"
-        val isDir = !isObject && s3.listObjectsV2(
-            ListObjectsV2Request.builder().bucket(location.bucket).prefix(marker).maxKeys(1).build(),
-        ).contents().isNotEmpty()
-        if (!isDir) {
-            s3.copyObject(CopyObjectRequest.builder().sourceBucket(location.bucket).sourceKey(source).destinationBucket(location.bucket).destinationKey(target).build())
-            s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(source).build())
-        } else {
-            val keys = s3.listObjectsV2Paginator(
-                ListObjectsV2Request.builder().bucket(location.bucket).prefix(marker).build(),
-            ).contents().map { it.key() }.filter { it != marker }
-            keys.forEach { old ->
-                val next = target.trimEnd('/') + "/" + old.removePrefix(marker)
-                s3.copyObject(CopyObjectRequest.builder().sourceBucket(location.bucket).sourceKey(old).destinationBucket(location.bucket).destinationKey(next).build())
-            }
-            keys.forEach { old -> s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(old).build()) }
-            s3.deleteObject(DeleteObjectRequest.builder().bucket(location.bucket).key(marker).build())
-            s3.putObject(PutObjectRequest.builder().bucket(location.bucket).key(target.trimEnd('/') + "/").build(), S3RequestBody.empty())
+        if (isObject) {
+            copyObject(source, target)
+            call("DELETE", source).close()
+            return
         }
-        Unit
+        val keys = ArrayList<String>()
+        var token: String? = null
+        while (true) {
+            val q = buildList {
+                add("list-type" to "2")
+                add("prefix" to marker)
+                if (token != null) add("continuation-token" to token!!)
+            }
+            val xml = call("GET", null, query = q).use { it.body.string() }
+            val doc = parseXmlSecure(xml, namespaceAware = false)
+            val nodes = doc.getElementsByTagName("Contents")
+            for (i in 0 until nodes.length) {
+                val k = (nodes.item(i) as? Element)?.childText("Key") ?: continue
+                if (k != marker) keys += k
+            }
+            val truncated = doc.getElementsByTagName("IsTruncated").item(0)?.textContent?.trim().equals("true", ignoreCase = true)
+            token = if (truncated) doc.getElementsByTagName("NextContinuationToken").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() } else null
+            if (token == null) break
+        }
+        keys.forEach { old -> copyObject(old, target.trimEnd('/') + "/" + old.removePrefix(marker)) }
+        keys.forEach { old -> call("DELETE", old).close() }
+        call("DELETE", marker).close()
+        call("PUT", target.trimEnd('/') + "/", body = EMPTY_BODY, payloadHash = EMPTY_SHA256).close()
     }
 
-    override fun close() = io { s3.close() }
+    override fun close() {}
 }

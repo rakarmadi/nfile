@@ -9,6 +9,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.time.Instant
 
 class NetTest {
     /** Nextcloud-style multistatus: base path with spaces, absolute and encoded hrefs, the folder itself first. */
@@ -139,5 +140,54 @@ class NetTest {
         assertEquals("nfile-0.1.2-beta.apk", rel.apkName)
         assertEquals(sha, rel.expectedSha256)
         assertNull(Updater.parseLatestRelease(json, "0.1.2-beta"))
+    }
+
+    @Test
+    fun s3SigV4MatchesAwsSpecVectorAndParsesListing() {
+        // Official AWS S3 SigV4 GET Object test vector.
+        val headers = s3SignHeaders(
+            method = "GET",
+            hostHeader = "examplebucket.s3.amazonaws.com",
+            canonicalUri = "/test.txt",
+            query = emptyList(),
+            extraHeaders = mapOf("Range" to "bytes=0-9"),
+            payloadHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            accessKey = "AKIAIOSFODNN7EXAMPLE",
+            secretKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            region = "us-east-1",
+            now = Instant.parse("2013-05-24T00:00:00Z"),
+        )
+        assertEquals(
+            "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, " +
+                "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, " +
+                "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
+            headers["Authorization"],
+        )
+
+        assertEquals("ap-southeast-1", s3RegionFromHost("s3.ap-southeast-1.onidel.cloud"))
+        assertEquals("auto", s3RegionFromHost("12345.r2.cloudflarestorage.com"))
+        assertEquals("us-east-1", s3RegionFromHost("minio.local"))
+
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <Name>rkatest</Name>
+              <IsTruncated>true</IsTruncated>
+              <NextContinuationToken>tok-2</NextContinuationToken>
+              <Contents>
+                <Key>photos/2026/a.jpg</Key>
+                <LastModified>2026-10-12T08:30:00.000Z</LastModified>
+                <Size>4096</Size>
+              </Contents>
+              <CommonPrefixes>
+                <Prefix>photos/2026/bali/</Prefix>
+              </CommonPrefixes>
+            </ListBucketResult>
+        """.trimIndent()
+        val page = parseS3ListXml(xml, prefix = "photos", requestPrefix = "photos/2026/")
+        assertEquals("tok-2", page.nextToken)
+        assertEquals(listOf("/2026/a.jpg", "/2026/bali"), page.entries.map { it.path })
+        assertEquals(listOf(false, true), page.entries.map { it.isDir })
+        assertEquals(4096L, page.entries[0].size)
     }
 }

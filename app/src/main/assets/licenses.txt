@@ -4,7 +4,6 @@ Apache License 2.0 (full text below):
   AndroidX, Jetpack Compose, Material Components/Icons - Google / The Android Open Source Project
   Kotlin, kotlinx.coroutines - JetBrains s.r.o. and Kotlin contributors
   OkHttp 5.5.0, Okio 3.18.1 - Square, Inc.
-  AWS SDK for Java 2.x 2.46.7 - Amazon Web Services, Inc.
   smbj 0.15.0, asn-one 0.6.0 - Jeroen van Erp (Hierynomus)
   Apache Commons Net 3.13.0, Apache Commons IO 2.21.0 - The Apache Software Foundation
   Apache FtpServer 1.2.1, Apache MINA 2.2.4 - The Apache Software Foundation

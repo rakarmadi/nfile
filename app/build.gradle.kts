@@ -15,8 +15,8 @@ android {
         applicationId = "dev.raka.nfile"
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2-beta"
+        versionCode = 4
+        versionName = "0.1.3-beta"
         // Target device is Galaxy S26: arm64 only. -Pnfile.emulator adds x86_64 (e.g. baseline profile on the emulator).
         ndk {
             abiFilters += "arm64-v8a"
@@ -66,8 +66,6 @@ android {
         // Their content (NOTICEs + license texts) is in assets/licenses.txt, shown under Alat → Lisensi open source.
         resources.excludes += setOf(
             "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.md",
-            // AWS SDK jars duplicate graalvm native-image metadata under identical paths.
-            "META-INF/native-image/**",
         )
     }
 }
@@ -98,12 +96,6 @@ dependencies {
     implementation(libs.jsch)
     implementation(libs.commons.net)
     implementation(libs.okhttp)
-    implementation(platform(libs.aws.sdk.bom))
-    implementation(libs.aws.sdk.s3) {
-        // S3 transfers use the Apache HTTP client; drop the Netty async client and its META-INF clashes.
-        exclude(group = "io.netty")
-    }
-    implementation(libs.aws.sdk.apache.client)
     implementation(libs.ftpserver)
     baselineProfile(project(":baselineprofile"))
     testImplementation(libs.junit)
