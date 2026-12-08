@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1-beta — 2026-12-08
+
+- **Performance**: regenerated Baseline Profile and Startup Profile on Galaxy S26 (Android 17) covering Grid view, Network, and Tools (`20,106` rules, `+1,595` new AOT rules) for faster cold start and smoother scrolling.
+
 ## 0.2.0-beta — 2026-12-08
 
 - **S3 multipart upload & copy**: files > 64 MB upload automatically via S3 Multipart Upload (16 MB chunks, abort-on-failure), and S3 renames/copies > 100 MB (including > 5 GB objects) use `UploadPartCopy` multipart copy.
